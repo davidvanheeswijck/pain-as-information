@@ -6,6 +6,7 @@ resolve, and marks what it could not verify.
 
 | Brief | Subject | Bears on |
 |---|---|---|
+| [Companion](companion/questions-for-a-treating-team.md) | Questions to bring to a treating team, in plain language, each with what the briefs show and do not show. A companion page, not a brief. Start here if you are preparing questions. | E-05, E-10, E-11, E-12 |
 | [E-01](01-nociceptive-coding.md) | How pain information is encoded on nerves | HC-1, HC-2 |
 | [E-02](02-reading-the-signal.md) | Reading neural signals from nerve and cord in humans | HC-2, HC-4 |
 | [E-03](03-writing-the-signal.md) | Writing to, tuning and selectively blocking nerve signals | HC-1, HC-3, HC-4, PB-4 |
@@ -19,6 +20,9 @@ resolve, and marks what it could not verify.
 | [E-12](12-lumbar-root-compression.md) | Lumbar stenosis and nerve-root compression in CRPS-labelled lower-limb pain: mimic or contributor, tests that separate them, the foramen and the stimulation lead, imaging with an implant | D-004, E-05 §1 and §8a, E-11 Q-A and Q-B |
 
 There is no E-09 in this repository; the number is not used here.
+
+This folder holds eleven briefs and one companion page of questions. The
+companion page adds no source and no finding, and is not counted as a brief.
 
 ## Rules
 
