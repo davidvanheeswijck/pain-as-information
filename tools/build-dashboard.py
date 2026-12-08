@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import html
+import importlib.util
 import re
 import subprocess
 import sys
@@ -49,7 +50,36 @@ def find_repo_root(start: Path) -> Path:
 # small text helpers, shared by every parser below
 # --------------------------------------------------------------------------
 
-MD_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+REPO_URL = "https://github.com/davidvanheeswijck/pain-as-information"
+# docs/index.html is served by GitHub Pages, where "../evidence/x.md" resolves
+# above the site root and 404s; link to the file on GitHub instead.
+BLOB = REPO_URL + "/blob/main/"
+
+MONTH_NAMES = (
+    "January February March April May June July August September October "
+    "November December"
+).split()
+
+
+def fmt_date(iso: str) -> str:
+    """2026-09-01 -> "1 September 2026", the format the briefs' headers use."""
+    try:
+        d = datetime.date.fromisoformat(iso)
+    except ValueError:
+        return iso
+    return f"{d.day} {MONTH_NAMES[d.month - 1]} {d.year}"
+
+
+ISO_DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+
+
+def fmt_dates_in(text: str) -> str:
+    return ISO_DATE_RE.sub(lambda m: fmt_date(m.group(0)), text)
+
+
+# DOTALL: a bold span that wraps across a line break (ledger/*.md is hard-
+# wrapped) must still be stripped, or its asterisks leak onto the page.
+MD_BOLD_RE = re.compile(r"\*\*(.+?)\*\*", re.DOTALL)
 MD_ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+?)\*(?!\*)")
 MD_CODE_RE = re.compile(r"`([^`]+)`")
 MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
@@ -194,7 +224,7 @@ def parse_conjectures(root: Path) -> list[dict]:
             "claim": first_sentence(claim),
             "forbidden": " ".join(strip_md(forbidden).split()),
             "path": path,
-            "relpath": f"../conjectures/{path.name}",
+            "relpath": f"{BLOB}conjectures/{path.name}",
         })
     out.sort(key=lambda c: c["id"])
     return out
@@ -256,9 +286,15 @@ def parse_decisions(root: Path) -> list[dict]:
                 first_sentence(drop_leading_bold_label(paragraphs[0]))
                 if paragraphs else ""
             )
+            title = m.group(2).strip()
+            dm = re.search(r"\s*(\d{4}-\d{2}-\d{2})\s*$", title)
+            date = dm.group(1) if dm else ""
+            if dm:
+                title = title[: dm.start()].rstrip()
             seen[did] = {
                 "id": did,
-                "title": m.group(2).strip(),
+                "title": title,
+                "date": date,
                 "summary": summary,
                 "source": name,
             }
@@ -342,17 +378,19 @@ def parse_panel_runs(root: Path) -> tuple[list[dict], int]:
                 row.update({
                     "conjecture": cid,
                     "date": row["date"][:10] or fallback_date,
-                    "link": f"../pipeline/reviews/{conj_dir.name}/{run_dir.name}/{gate_file.name}",
+                    "link": f"{BLOB}pipeline/reviews/{conj_dir.name}/{run_dir.name}/{gate_file.name}",
                 })
                 rows.append(row)
                 seen_labels.add(label)
 
+            vote_models = set()
             for vote_file in sorted(run_dir.glob("vote-*.md")):
                 row = _parse_verdict_file(vote_file, "panel vote")
+                vote_models.add(row["model"])
                 row.update({
                     "conjecture": cid,
                     "date": row["date"][:10] or fallback_date,
-                    "link": f"../pipeline/reviews/{conj_dir.name}/{run_dir.name}/{vote_file.name}",
+                    "link": f"{BLOB}pipeline/reviews/{conj_dir.name}/{run_dir.name}/{vote_file.name}",
                 })
                 rows.append(row)
 
@@ -372,12 +410,18 @@ def parse_panel_runs(root: Path) -> tuple[list[dict], int]:
                         gate, model = agg_label, parts[0]
                     if gate in seen_labels:
                         continue
+                    # votes.txt is the aggregate of the vote-*.md files, so a
+                    # model with a vote file is already listed (with its
+                    # laboratory); only a vote with no file (a failed run)
+                    # is added from here.
+                    if agg_label is not None and model in vote_models:
+                        continue
                     word, detail = _verdict_from_text(line)
                     rows.append({
                         "label": gate, "model": model, "lab": "?",
                         "date": fallback_date, "word": word, "detail": detail,
                         "conjecture": cid,
-                        "link": f"../pipeline/reviews/{conj_dir.name}/{run_dir.name}/{agg_name}",
+                        "link": f"{BLOB}pipeline/reviews/{conj_dir.name}/{run_dir.name}/{agg_name}",
                     })
 
     rows.sort(key=lambda r: (r["date"], r["conjecture"], r["label"]), reverse=True)
@@ -409,28 +453,165 @@ IDENTIFIER_RE = re.compile(
     r"10\.\d{4,9}/\S+|PMID\s*:?\s*\d+|arXiv:\S+|NCT\d+", re.IGNORECASE,
 )
 RETRACTION_HEADING_RE = re.compile(
-    r"^>?\s*#{1,6}\s+Retraction\b", re.MULTILINE | re.IGNORECASE,
+    r"^>?\s*#{1,6}\s+(Retraction\b.*)$", re.MULTILINE | re.IGNORECASE,
 )
+
+
+def parse_evidence_index(root: Path) -> dict[str, str]:
+    """filename -> the Subject cell of that brief's row in the index table of
+    evidence/README.md, so the one-line description is derived, not typed."""
+    path = root / "evidence" / "README.md"
+    if not path.is_file():
+        return {}
+    le = _load_lint_evidence()
+    out = {}
+    for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = le.split_row(line)
+        if len(cells) < 2:
+            continue
+        m = re.search(r"\]\(([^)\s]+\.md)\)", cells[0])
+        if m:
+            out[m.group(1)] = " ".join(strip_md(cells[1].replace("\\|", "|")).split())
+    return out
+
+
+def _load_lint_evidence():
+    """The Source status table parser lives in tools/lint-evidence.py
+    (hyphenated, so imported by path). Reused, not copied, so the dashboard
+    and the linter read the tables the same way."""
+    name = "lint_evidence"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(
+        name, Path(__file__).resolve().parent / "lint-evidence.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+MONTHS = (
+    "January|February|March|April|May|June|July|August|September|October|"
+    "November|December"
+)
+BRIEF_DATE_RE = re.compile(r"\b(?:\d{1,2}\s+)?(?:%s)\s+\d{4}\b" % MONTHS)
+
+
+def brief_date(text: str) -> str:
+    """The date the brief's own header gives ("1 September 2026" or
+    "September 2026"), read from the opening blockquote; "" if none."""
+    lines = text.splitlines()[1:]
+    header = []
+    for line in lines:
+        if not line.strip() and not header:
+            continue
+        if not line.startswith(">"):
+            break
+        header.append(line.lstrip("> "))
+    m = BRIEF_DATE_RE.search(" ".join(header))
+    return m.group(0) if m else ""
+
+
+def status_tag_counts(lines: list[str]) -> dict[str, int] | None:
+    """Rows per Source status tag across every table with a "Source status"
+    column; None if the file has no such table or none of its rows parse."""
+    le = _load_lint_evidence()
+    counts = {t: 0 for t in le.STATUS_TAGS}
+    parsed = 0
+    in_fence = False
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if le.FENCE_RE.match(line):
+            in_fence = not in_fence
+        elif (
+            not in_fence and line.lstrip().startswith("|")
+            and i + 1 < len(lines) and le.SEPARATOR_RE.match(lines[i + 1])
+        ):
+            header = [c.lower() for c in le.split_row(line)]
+            j = i + 2
+            if le.STATUS_COLUMN in header:
+                col = header.index(le.STATUS_COLUMN)
+                while j < len(lines) and lines[j].lstrip().startswith("|"):
+                    cells = le.split_row(lines[j])
+                    if len(cells) == len(header):
+                        for t in le.STATUS_TAGS:
+                            if cells[col] == f"`{t}`":
+                                counts[t] += 1
+                                parsed += 1
+                    j += 1
+            else:
+                while j < len(lines) and lines[j].lstrip().startswith("|"):
+                    j += 1
+            i = j
+            continue
+        i += 1
+    # A table whose rows do not parse shows no counts, never "0 0 0 0".
+    return counts if parsed else None
+
+
+# E-05 also dates one correction as a heading ("#### Correction, 2026-09-01:
+# ..."), which the linter does not treat as a bold lead-in but a reader does.
+CORRECTION_HEADING_RE = re.compile(r"^#{1,6}\s+Correction, \d{4}-\d{2}-\d{2}\b")
+
+
+def count_corrections(lines: list[str]) -> int:
+    """Dated correction notes: lines that open with "**Correction, YYYY-MM-DD"
+    (behind an optional quote or list marker), as tools/lint-evidence.py
+    defines them, plus dated correction headings."""
+    le = _load_lint_evidence()
+    n = 0
+    in_fence = False
+    for line in lines:
+        if le.FENCE_RE.match(line):
+            in_fence = not in_fence
+        elif not in_fence and (
+            le.CORRECTION_OK_RE.match(line) or CORRECTION_HEADING_RE.match(line)
+        ):
+            n += 1
+    return n
 
 
 def parse_evidence(root: Path) -> list[dict]:
     paths = sorted((root / "evidence").glob("*.md"))
+    index = parse_evidence_index(root)
     out = []
     for path in paths:
         if path.name == "README.md":
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
+        lines = text.split("\n")
         first_line = text.splitlines()[0].lstrip("#").strip() if text else path.stem
+        companion = path.name.startswith("00-")
+        established = len(re.findall(r"\bESTABLISHED\b", text))
+        contested = len(re.findall(r"\bCONTESTED\b", text))
+        speculative = len(re.findall(r"\bSPECULATIVE\b", text))
+        tags = None if companion else status_tag_counts(lines)
         out.append({
             "id": path.stem.split("-")[0].upper(),
             "title": first_line,
-            "established": len(re.findall(r"\bESTABLISHED\b", text)),
-            "contested": len(re.findall(r"\bCONTESTED\b", text)),
-            "speculative": len(re.findall(r"\bSPECULATIVE\b", text)),
+            "companion": companion,
+            "date": "" if companion else brief_date(text),
+            "established": established,
+            "contested": contested,
+            "speculative": speculative,
+            "has_markers": bool(established + contested + speculative),
+            "tags": tags,
+            "corrections": 0 if companion else count_corrections(lines),
             "identifiers": len(IDENTIFIER_RE.findall(text)),
             "unverified": len(re.findall(r"\[UNVERIFIED\]", text)),
-            "retracted": bool(RETRACTION_HEADING_RE.search(text)),
-            "relpath": f"../evidence/{path.name}",
+            "retraction_date": (
+                fmt_dates_in(m.group(0)) if (m := ISO_DATE_RE.search(retr.group(1))) else ""
+            ) if (retr := RETRACTION_HEADING_RE.search(text)) else "",
+            "retraction_note": (
+                fmt_dates_in(" ".join(strip_md(retr.group(1)).split()))
+                if retr else ""
+            ),
+            "description": index.get(path.name, ""),
+            "relpath": f"{BLOB}evidence/{path.name}",
         })
     return out
 
@@ -825,23 +1006,24 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
     git_info = get_git_info(root)
 
     counts = status_counts(conjectures)
-    total_identifiers = sum(e["identifiers"] for e in evidence)
+    # evidence/00-*.md is a companion page, not a brief: listed, not counted.
+    briefs = [e for e in evidence if not e["companion"]]
+    companions = [e for e in evidence if e["companion"]]
 
     # ---- A. header --------------------------------------------------
     ts_str = generated_at.strftime("%Y-%m-%d %H:%M UTC")
     sha = git_info["sha"] or "unknown"
+    last_date = git_info["last_commit_date"]
+    last_date_txt = fmt_date(last_date) if last_date else "unknown"
     header = f"""
 <header class="page-header">
-  <h1>Pain as Information — programme dashboard</h1>
-  <p class="thesis">Chronic neuropathic pain as a signalling problem, tested by trying to kill the idea, not to confirm it. The original hard core was closed on 2026-11-19 (D-003); since 2026-11-21 the repository is kept open as an evidence resource only (D-004), with no further predictions or simulations.</p>
+  <h1>Pain as Information: evidence summaries on chronic nerve pain</h1>
+  <p class="notice" id="not-medical-advice">Evidence summaries on chronic neuropathic pain. Citation identifiers (DOI, PMID, arXiv, trial numbers) are checked by a script against public registries on every change; identifiers a brief could not confirm are marked unverified. This is not medical advice and contains no patient data. Questions about treatment belong with your own treating team. Nobody should change a drug, a device or a therapy on the basis of anything here.</p>
+  <p class="thesis">A public evidence base on chronic neuropathic pain: {len(briefs)} briefs that separate what is established from what is contested and what is speculative. The original hard core of the research programme was closed on {esc(fmt_date("2026-11-19"))}; its record is kept further down, under the archive heading.</p>
   <p class="meta">
-    Generated <span id="generated-ts">{ts_str}</span> from repository state
-    at commit <code id="git-sha">{esc(sha)}</code>
-    (<span id="git-count">{esc(str(git_info["commit_count"] or "?"))}</span> commits,
-    last touched <span id="git-date">{esc(git_info["last_commit_date"] or "unknown")}</span>).
-    This page is built, not written: every number above is read from a file
-    in this repository by <code>tools/build-dashboard.py</code>. Editing it
-    by hand accomplishes nothing; the next run overwrites it.
+    <a href="#evidence">Evidence base</a> · <a href="#decisions">Decisions</a> ·
+    <a href="#archive">Archive: the original programme</a>
+    · Last updated <span id="git-date">{esc(last_date_txt)}</span>
   </p>
 </header>
 """
@@ -850,16 +1032,20 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
     status_chips = "".join(
         f'<div class="chip"><span class="chip-n">{counts[s]}</span>'
         f'<span class="chip-label">{esc(s)}</span></div>'
-        for s in STATUS_ORDER
+        for s in STATUS_ORDER if counts[s]
     )
     strip = f"""
-<section class="status-strip" aria-label="Programme status at a glance">
+<section class="status-strip" aria-label="Evidence resource at a glance">
+  <div class="stat"><span class="stat-n">{len(briefs)}</span><span class="stat-label">evidence briefs</span></div>
+  <div class="stat"><span class="stat-n">{sum(e["corrections"] for e in briefs)}</span><span class="stat-label">dated correction notes</span></div>
+  <div class="stat"><span class="stat-n">{len(decisions)}</span><span class="stat-label">decisions recorded</span></div>
+</section>
+"""
+    archive_strip = f"""
+<section class="status-strip" aria-label="Archived programme at a glance">
   <div class="stat"><span class="stat-n">{len(conjectures)}</span><span class="stat-label">conjectures</span></div>
   <div class="status-chips">{status_chips}</div>
   <div class="stat"><span class="stat-n">{run_count}</span><span class="stat-label">review runs recorded</span></div>
-  <div class="stat"><span class="stat-n">{len(evidence)}</span><span class="stat-label">evidence briefs</span></div>
-  <div class="stat"><span class="stat-n">{total_identifiers}</span><span class="stat-label">citation identifiers found</span></div>
-  <div class="stat"><span class="stat-n">{len(decisions)}</span><span class="stat-label">decisions recorded</span></div>
 </section>
 """
 
@@ -867,7 +1053,7 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
     lineage_svg = build_lineage_svg(conjectures)
     lineage_section = f"""
 <section id="lineage" aria-labelledby="lineage-h">
-  <h2 id="lineage-h">Conjecture lineage</h2>
+  <h3 class="sub-h" id="lineage-h">Conjecture lineage</h3>
   <p class="section-note">
     Columns are generation depth (roots on the left); an edge points from a
     conjecture to the one it was rebuilt from (<code>lineage:</code> or
@@ -885,7 +1071,7 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
     cal_note_html = f'<p class="section-note cal-note">{esc(cal_note)}</p>' if cal_note else ""
     calibration_section = f"""
 <section id="calibration" aria-labelledby="cal-h">
-  <h2 id="cal-h">Calibration: prior against posterior</h2>
+  <h3 class="sub-h" id="cal-h">Calibration: prior against posterior</h3>
   <p class="section-note cal-honesty">
     EPISTEMICS.md rule 5: <strong>a programme where every posterior exceeds
     every prior is a programme that is not learning.</strong> This plot is
@@ -935,17 +1121,17 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
         board_body = f"""
   <div class="board-columns">
     <div>
-      <h3>Original hard core (closed)</h3>
+      <h4>Original hard core (closed)</h4>
       <ul class="board-list">{hc_html or '<li class="empty-state">none found</li>'}</ul>
     </div>
     <div>
-      <h3>Protective belt</h3>
+      <h4>Protective belt</h4>
       <ul class="board-list">{pb_html or '<li class="empty-state">none found</li>'}</ul>
     </div>
   </div>"""
     hardcore_section = f"""
 <section id="hardcore" aria-labelledby="hardcore-h">
-  <h2 id="hardcore-h">Original hard core (closed 2026-11-19, D-003) and protective belt</h2>
+  <h3 class="sub-h" id="hardcore-h">Original hard core (closed 2026-11-19, D-003) and protective belt</h3>
   {board_body}
 </section>
 """
@@ -954,7 +1140,7 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
     if panel_rows:
         rows_html = "\n".join(
             f'    <tr>'
-            f'<td>{esc(r["date"])}</td>'
+            f'<td>{esc(fmt_date(r["date"]))}</td>'
             f'<td><a href="{esc(r["link"])}">{esc(r["conjecture"])}</a></td>'
             f'<td>{esc(r["label"])}</td>'
             f'<td>{esc(r["model"])}</td>'
@@ -978,7 +1164,7 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
         )
     panel_section = f"""
 <section id="panel-history" aria-labelledby="panel-h">
-  <h2 id="panel-h">Panel history</h2>
+  <h3 class="sub-h" id="panel-h">Panel history</h3>
   <p class="section-note">
     Most recent first. Every row links to the verbatim model output; nothing
     here is a paraphrase.
@@ -988,58 +1174,163 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
 """
 
     # ---- G. evidence base -------------------------------------------
-    if evidence:
-        ev_rows = []
-        for e in evidence:
+    TAG_LABELS = (
+        ("number read in full text", "read in full text"),
+        ("number from abstract only", "abstract only"),
+        ("direction only", "direction only"),
+        ("no data found", "no data found"),
+    )
+
+    def ev_counts_cell(e: dict) -> str:
+        if e["tags"] is not None:
+            items = "".join(
+                f'<li><strong>{e["tags"][tag]}</strong> {esc(label)}</li>'
+                for tag, label in TAG_LABELS
+            )
+            return f'<ul class="tag-counts">{items}</ul>'
+        if e["has_markers"]:
             bar = build_evidence_bar_svg(e["established"], e["contested"], e["speculative"])
-            retract_badge = (
-                '<span class="badge badge-retract">RETRACTION</span>' if e["retracted"] else ""
+            return (
+                f'{bar}<span class="ev-counts">E {e["established"]} · '
+                f'C {e["contested"]} · S {e["speculative"]}</span>'
             )
-            ev_rows.append(
-                f'    <tr>'
-                f'<td><a href="{esc(e["relpath"])}">{esc(e["id"])}</a> {retract_badge}<br>'
-                f'<span class="ev-title">{esc(e["title"])}</span></td>'
-                f'<td>{e["identifiers"]}</td>'
-                f'<td>{e["unverified"]}</td>'
-                f'<td>{bar}<span class="ev-counts">E {e["established"]} · C {e["contested"]} · S {e["speculative"]}</span></td>'
-                f"</tr>"
+        return '<span class="ev-counts">no labels in this brief</span>'
+
+    def retraction_text(e: dict) -> str:
+        # "Retraction and re-verification" in the heading is what supports
+        # saying a passage was withdrawn and re-verified; otherwise show the
+        # heading as written.
+        if "re-verification" in e["retraction_note"].lower():
+            when = f' ({e["retraction_date"]})' if e["retraction_date"] else ""
+            return f"passages of this brief were withdrawn and re-verified{when}."
+        return e["retraction_note"]
+
+    def ev_title_cell(e: dict) -> str:
+        name = re.sub(r"^E-\d+\.\s*", "", e["title"])
+        meta = f'E-{esc(e["id"])}' + (f' · {esc(e["date"])}' if e["date"] else "")
+        desc = f'<span class="ev-desc">{esc(e["description"])}</span>' if e["description"] else ""
+        retract = (
+            '<span class="ev-retract"><span class="badge badge-retract">Retraction note:</span> '
+            f'{esc(retraction_text(e))}</span>'
+            if e["retraction_note"] else ""
+        )
+        return (
+            f'<a class="ev-link" href="{esc(e["relpath"])}">{esc(name)}</a>'
+            f'<span class="ev-id">{meta}</span>{desc}{retract}'
+        )
+
+    if briefs or companions:
+        start_html = ""
+        if companions:
+            start_html = (
+                '<p class="start-here"><strong>Start here:</strong> '
+                + "; ".join(
+                    f'<a href="{esc(c["relpath"])}">{esc(c["title"])}</a>' for c in companions
+                )
+                + "</p>"
             )
+        ev_rows = [
+            f'    <tr>'
+            f'<td class="ev-main">{ev_title_cell(e)}</td>'
+            f'<td>{e["corrections"]}</td>'
+            f'<td>{e["identifiers"]}</td>'
+            f'<td>{e["unverified"]}</td>'
+            f'<td>{ev_counts_cell(e)}</td>'
+            f"</tr>"
+            for e in briefs
+        ]
         ev_table = f"""
+  {start_html}
+  <div class="table-scroll">
   <table class="data-table">
-    <thead><tr><th>Brief</th><th>Identifiers</th><th>[UNVERIFIED]</th><th>Established / contested / speculative</th></tr></thead>
+    <thead><tr><th>Brief</th><th>Corrections</th><th>Citations found</th><th>Marked unverified</th><th>Labels or source status</th></tr></thead>
     <tbody>
 {''.join(ev_rows)}
     </tbody>
-  </table>"""
+  </table>
+  </div>"""
     else:
         ev_table = '<p class="empty-state">No evidence briefs found under <code>evidence/</code>.</p>'
+    tagged = [f'E-{e["id"]}' for e in briefs if e["tags"] is not None]
+    tagged_note = (
+        ("Brief " if len(tagged) == 1 else "Briefs ")
+        + " and ".join(tagged) + " tag each row of their tables instead. "
+        if tagged else ""
+    )
     evidence_section = f"""
 <section id="evidence" aria-labelledby="evidence-h">
   <h2 id="evidence-h">Evidence base</h2>
   <p class="section-note">
-    Counts are read directly from each brief; "identifiers" is a pattern
-    match (DOI/PMID/arXiv/NCT), not a live resolution against a registry —
-    that check is <code>tools/verify-citations.py</code>, which runs in CI
-    and needs the network this dashboard deliberately does not use.
+    Each title opens the brief on GitHub. Every number below is counted from
+    the brief itself.
   </p>
+  <div class="legend">
+    <p><strong>Labels.</strong> Each brief separates what is
+    <span class="sw sw-established"></span>established (E) from what is
+    <span class="sw sw-contested"></span>contested (C) and what is
+    <span class="sw sw-speculative"></span>speculative (S). The E, C and S
+    numbers count how often each of those words appears in the brief; they
+    are a word count, not a count of claims.</p>
+    <p><strong>Source status.</strong> {tagged_note}<em>number read in full text</em>: the number was
+    read in the open full text. <em>number from abstract only</em>: read in
+    an abstract and no further. <em>direction only</em>: the source gives a
+    direction and no usable number. <em>no data found</em>: the logged
+    searches returned nothing on point; that is a statement about those
+    searches, not about the literature.</p>
+    <p><strong>Corrections.</strong> A dated note added where an error was
+    found; the original text stays readable beside it.</p>
+    <p><strong>Citations found.</strong> Identifiers (DOI, PMID, arXiv, NCT)
+    in the brief. <strong>Marked unverified.</strong> Identifiers the brief
+    itself says it could not confirm.</p>
+  </div>
+  <details class="tech-note">
+    <summary>How the counts are made</summary>
+    <p>Citations found is a pattern match, not a live look-up in a registry.
+    The registry check is <code>tools/verify-citations.py</code>, which runs
+    in CI and needs the network this page deliberately does not use.</p>
+  </details>
   {ev_table}
 </section>
 """
 
     # ---- H. decisions -------------------------------------------
-    if decisions:
-        dec_items = "".join(
-            f'<li><a href="../ledger/{"DECISIONS.md" if d["source"].endswith("DECISIONS.md") else "OPEN.md"}">'
-            f'<strong>{esc(d["id"])}.</strong> {esc(d["title"])}</a>'
-            f'<p class="board-summary">{esc(d["summary"])}</p></li>'
-            for d in decisions
+    dec_dates = {d["id"]: d["date"] for d in decisions}
+    closed_on = dec_dates.get("D-003", "")
+
+    def decision_item(d: dict) -> str:
+        historical = (
+            ' <span class="badge badge-hist">dated before D-003</span>'
+            if d["date"] and closed_on and d["date"] < closed_on else ""
         )
-        dec_body = f'<ul class="board-list">{dec_items}</ul>'
+        date = f'<span class="ev-id">{esc(fmt_date(d["date"]))}</span>' if d["date"] else ""
+        return (
+            f'<li><a href="{BLOB}ledger/{"DECISIONS.md" if d["source"].endswith("DECISIONS.md") else "OPEN.md"}">'
+            f'<strong>{esc(d["id"])}.</strong> {esc(d["title"])}</a>{historical}{date}'
+            f'<p class="board-summary">{esc(d["summary"])}</p></li>'
+        )
+
+    if decisions:
+        dec_body = f'<ul class="board-list">{"".join(decision_item(d) for d in decisions)}</ul>'
     else:
         dec_body = '<p class="empty-state">No decisions recorded yet in ledger/DECISIONS.md.</p>'
+    dec_note = ""
+    if "D-003" in dec_dates and "D-004" in dec_dates:
+        dec_note = (
+            '<p class="section-note">'
+            f'D-003 ({esc(fmt_date(dec_dates["D-003"]))}) closed the original hard '
+            "core. D-004 "
+            f'({esc(fmt_date(dec_dates["D-004"]))}, the programme owner\'s decision) '
+            "keeps the repository open as an evidence resource only: no further "
+            "predictions are registered, no further simulations are run, and the "
+            "briefs are updated when relevant papers appear. D-003 overrides "
+            "D-001 and D-002 only in part: D-001's rule not to buy quantum "
+            "computing capacity, and the sensor facts in both, still stand, and "
+            "each carries a dated status line.</p>"
+        )
     decisions_section = f"""
 <section id="decisions" aria-labelledby="decisions-h">
   <h2 id="decisions-h">Decisions</h2>
+  {dec_note}
   {dec_body}
 </section>
 """
@@ -1060,27 +1351,47 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
         )
     refuted_section = f"""
 <section id="refuted" aria-labelledby="refuted-h">
-  <h2 id="refuted-h">Refuted, and kept</h2>
+  <h3 class="sub-h" id="refuted-h">Refuted, and kept</h3>
   {refuted_body}
 </section>
 """
 
     # ---- footer -------------------------------------------
-    footer = """
+    footer = f"""
 <footer class="page-footer">
   <p>
-    <a href="https://github.com/davidvanheeswijck/pain-as-information">Repository</a>
-    · refuted conjectures are kept in <code>ledger/REFUTED.md</code> rather
-    than deleted, on purpose: a research programme without a graveyard is a
-    random walk.
+    <a href="{REPO_URL}">Repository</a>
+    · refuted conjectures are kept in <code>ledger/REFUTED.md</code>, each with
+    the reason it failed and the condition for proposing it again, so the same
+    idea is not proposed by mistake.
+  </p>
+  <p class="meta">
+    This page is built by <code>tools/build-dashboard.py</code> from files in
+    this repository, and every number on it is read from those files. Editing
+    it by hand has no effect: the next build overwrites it. Generated
+    <span id="generated-ts">{ts_str}</span> from commit
+    <code id="git-sha">{esc(sha)}</code>
+    (<span id="git-count">{esc(str(git_info["commit_count"] or "?"))}</span> commits).
   </p>
 </footer>
 """
 
+    archive_section = f"""
+<section id="archive" class="archive" aria-labelledby="archive-h">
+  <h2 id="archive-h">Archive: the original programme (hard core closed 2026-11-19, D-003)</h2>
+  <p class="section-note"><a href="#evidence">Back to the evidence base</a></p>
+  <p class="section-note">
+    These were research ideas that were tested and refuted. They are not
+    findings about treatment. The record is kept as published: it is history,
+    not current work.
+  </p>
+{archive_strip}{lineage_section}{calibration_section}{hardcore_section}{panel_section}{refuted_section}
+</section>
+"""
+
     body = (
-        header + strip + lineage_section + calibration_section
-        + hardcore_section + panel_section + evidence_section
-        + decisions_section + refuted_section + footer
+        header + strip + evidence_section + decisions_section
+        + archive_section + footer
     )
     return HTML_SHELL.format(body=body)
 
@@ -1090,7 +1401,7 @@ HTML_SHELL = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pain as Information — programme dashboard</title>
+<title>Pain as Information: evidence summaries on chronic nerve pain</title>
 <meta name="generator" content="tools/build-dashboard.py">
 <style>
 :root {{
@@ -1162,7 +1473,8 @@ h2 {{
   padding-bottom: 0.4rem;
   margin-bottom: 0.8rem;
 }}
-h3 {{ font-size: 1.05rem; margin: 0 0 0.5rem; }}
+h3, h4 {{ font-size: 1.05rem; margin: 0 0 0.5rem; }}
+h3.sub-h {{ font-size: 1.2rem; border-bottom: 1px solid var(--border); padding-bottom: 0.3rem; margin-bottom: 0.8rem; }}
 .section-note {{ color: var(--fg-muted); max-width: 78ch; font-size: 0.94rem; }}
 .cal-honesty {{ font-size: 1rem; color: var(--fg); }}
 .status-strip {{
@@ -1187,7 +1499,7 @@ h3 {{ font-size: 1.05rem; margin: 0 0 0.5rem; }}
   padding: 0.3rem 0.7rem; min-width: 4.2rem;
 }}
 .chip-n {{ font-weight: 700; }}
-.chip-label {{ font-size: 0.7rem; color: var(--fg-muted); }}
+.chip-label {{ font-size: 0.75rem; color: var(--fg-muted); }}
 .svg-wrap {{
   background: var(--bg-raised);
   border: 1px solid var(--border);
@@ -1200,11 +1512,11 @@ h3 {{ font-size: 1.05rem; margin: 0 0 0.5rem; }}
 .lineage-arrowhead {{ fill: var(--fg-muted); }}
 .lineage-id {{ font: 700 13px ui-monospace, monospace; }}
 .lineage-title {{ font: 12px -apple-system, sans-serif; }}
-.lineage-badge {{ font: 700 11px sans-serif; fill: #fff; }}
+.lineage-badge {{ font: 700 12px sans-serif; fill: #fff; }}
 a text {{ cursor: pointer; }}
 .cal-axis {{ stroke: var(--fg-muted); stroke-width: 1.4; }}
 .cal-diagonal {{ stroke: var(--fg-muted); stroke-width: 1.4; stroke-dasharray: 4,4; }}
-.cal-tick {{ font: 11px sans-serif; fill: var(--fg-muted); }}
+.cal-tick {{ font: 12px sans-serif; fill: var(--fg-muted); }}
 .cal-axis-label {{ font: 12px sans-serif; fill: var(--fg-muted); }}
 .cal-point {{ fill: var(--accent); stroke: var(--bg-raised); stroke-width: 1.4; }}
 .cal-point-hollow {{ fill: none; stroke: var(--fg-muted); stroke-width: 1.6; }}
@@ -1235,15 +1547,35 @@ a text {{ cursor: pointer; }}
 .data-table th, .data-table td {{ text-align: left; padding: 0.55rem 0.8rem; border-bottom: 1px solid var(--border); font-size: 0.92rem; vertical-align: top; }}
 .data-table th {{ color: var(--fg-muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em; }}
 .data-table tr:last-child td {{ border-bottom: none; }}
+.start-here {{ margin: 0 0 0.8rem; }}
 .ev-title {{ color: var(--fg-muted); font-size: 0.85rem; }}
+.notice {{ background: var(--bg-raised); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; padding: 0.7rem 1rem; max-width: 78ch; margin: 0 0 0.8rem; }}
+.page-header .meta a {{ white-space: nowrap; }}
+.archive section {{ padding: 0; margin-bottom: 2rem; }}
+.archive {{ border-top: 3px solid var(--border); padding-top: 1.2rem; }}
+.table-scroll {{ overflow-x: auto; }}
+.ev-main {{ min-width: 16rem; }}
+.ev-link {{ display: block; font-weight: 600; font-size: 1rem; padding: 0.3rem 0; }}
+.ev-id {{ display: block; font-size: 0.8rem; color: var(--fg-muted); }}
+.ev-desc {{ display: block; font-size: 0.88rem; color: var(--fg); margin-top: 0.2rem; max-width: 60ch; }}
+.ev-retract {{ display: block; font-size: 0.82rem; color: var(--fg-muted); margin-top: 0.3rem; }}
+.tag-counts {{ list-style: none; margin: 0; padding: 0; font-size: 0.85rem; }}
+.legend {{ font-size: 0.92rem; max-width: 78ch; }}
+.legend p {{ margin: 0 0 0.5rem; }}
+.tech-note {{ font-size: 0.85rem; color: var(--fg-muted); margin: 0.4rem 0 0.8rem; }}
+.sw {{ display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 2px; margin: 0 0.3rem 0 0.1rem; vertical-align: baseline; }}
+.sw-established {{ background: var(--green); }}
+.sw-contested {{ background: var(--amber); }}
+.sw-speculative {{ background: var(--neutral); }}
+.badge-hist {{ background: var(--border); color: var(--fg); margin-left: 0.4rem; }}
 .ev-counts {{ font-size: 0.78rem; color: var(--fg-muted); margin-left: 0.5rem; }}
 .ev-bar {{ width: 130px; height: 12px; vertical-align: middle; }}
 .ev-bar-established {{ fill: var(--green); }}
 .ev-bar-contested {{ fill: var(--amber); }}
 .ev-bar-speculative {{ fill: var(--neutral); }}
 .ev-bar-empty {{ fill: none; stroke: var(--border); stroke-dasharray: 3,3; }}
-.badge {{ display: inline-block; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.03em; border-radius: 4px; padding: 0.1em 0.4em; vertical-align: middle; }}
-.badge-retract {{ background: var(--red); color: #fff; }}
+.badge {{ display: inline-block; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.03em; border-radius: 4px; padding: 0.1em 0.4em; vertical-align: middle; }}
+.badge-retract {{ background: var(--amber); color: var(--bg); }}
 .verdict {{ font-weight: 700; text-decoration: none; padding: 0.15em 0.5em; border-radius: 5px; display: inline-block; }}
 .verdict-green {{ color: var(--green); background: color-mix(in srgb, var(--green) 16%, transparent); }}
 .verdict-amber {{ color: var(--amber); background: color-mix(in srgb, var(--amber) 16%, transparent); }}
@@ -1253,6 +1585,7 @@ a text {{ cursor: pointer; }}
 @media (max-width: 640px) {{
   .status-strip {{ flex-direction: column; align-items: stretch; }}
   .data-table {{ display: block; overflow-x: auto; }}
+  .ev-link {{ min-height: 2.75rem; display: flex; align-items: center; }}
 }}
 </style>
 </head>
