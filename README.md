@@ -10,7 +10,8 @@ resource only ([D-004](ledger/DECISIONS.md), 2026-11-21): no further predictions
 or simulations are run, and the briefs are updated when relevant papers appear
 (the owner's decision). No prediction was scored against unread data.
 
-**Preparing for an appointment?** Start with the plain-language companion page,
+A plain-language companion page of questions for people preparing an
+appointment is here:
 [Questions to bring to a treating team](evidence/companion/questions-for-a-treating-team.md).
 It is a list of questions, not advice.
 
