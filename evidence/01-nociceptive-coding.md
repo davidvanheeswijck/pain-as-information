@@ -199,6 +199,8 @@ allodynia in one CRPS patient (Kato et al., *Pain Med* 2013;14:293-6,
 PMID 23198747). Assertion by authoritative people and n=1 are not a trial. That
 gap is now filed as C-009.
 
+**Correction, 2026-12-08.** C-009 was refuted on 2026-09-02 (posterior 0.15), killed by a FATAL from the hostile-referee gate: the design cannot separate a peripheral generator from central reinterpretation of normal touch. It is not an open filed gap. See `ledger/REFUTED.md`, C-009. The sentence above is left as written.
+
 **A methodological note for this programme.** A peripheral nerve block cannot
 be blinded, which is why the intravenous arm at matched plasma concentration is
 the load-bearing control rather than a placebo. Any future design here inherits
@@ -239,6 +241,8 @@ A programme betting on peripheral decoding should target **(a)** ongoing-activit
 
 1. **Measure the actual information rate of a nociceptor axon in bits/s, and how much of it is timing-carried.** No published estimate exists. Requires simultaneous natural stimulation and long single-unit records with stimulus reconstruction. *Groups positioned to do it:* Prescott lab (SickKids Toronto, spike-initiation dynamics and information transfer), Schmelz & Rukwied (Heidelberg and Mannheim, pig and human C-fibre following frequency), Namer (Erlangen and Aachen, human microneurography), Bostock (UCL, axonal excitability quantification).
 
+   **Correction, 2026-12-08.** Problem 1 as worded is ill-posed: C-005 found that an information rate is only defined relative to a stimulus ensemble, so "the actual information rate of a nociceptor axon in bits/s" is not a property of the axon alone. See `ledger/REFUTED.md`, C-005. The original item is left as written.
+
 2. **Replicate and extend the temporal-pattern claim in vivo and in humans.** Does burst structure carry quality information beyond rate under natural stimuli? *Groups:* Nagi, Olausson and Ackerley (Linköping, Gothenburg, Marseille), Jung lab (Hanyang, originators of the spikelet analysis) `[group activity UNVERIFIED]`, Chesler lab (NIH NCCIH, population imaging).
 
 3. **Resolve labelled-line versus distributed coding now that broad tuning is established.** What is the minimal population read-out that predicts percept? *Groups:* Chesler and von Buchholtz (NIH), Ma lab (Dana-Farber Harvard), Basbaum lab (UCSF), Patapoutian lab (Scripps), Ernfors lab (Karolinska).
@@ -254,5 +258,7 @@ A programme betting on peripheral decoding should target **(a)** ongoing-activit
 > **Update 2026-09-01.** The Borst & Theunissen identifier, previously `[UNVERIFIED]`, was resolved while checking a downstream conjecture: PMID 10526332, doi:10.1038/14731, both confirmed against Crossref and PubMed. One fewer unverified reference in this brief.
 
 All PMIDs and DOIs above were resolved against PubMed E-utilities except where marked. Specifically unverified: Cho et al. 2016 PMID (DOI and full text confirmed at frontiersin.org); Emery et al. HCN2 diabetic-neuropathy *Sci Transl Med* PMID (DOI confirmed at science.org); myelinated-fibre absolute refractory period figures (textbook value, no primary source located).
+
+**Correction, 2026-12-08.** Two of the three items named as unverified in the paragraph above are given in the body of this brief: Cho et al. 2016 as PMID 27917120 (doi:10.3389/fncom.2016.00118, in the discussion of temporal-pattern codes), and the Emery et al. HCN2 diabetic-neuropathy *Sci Transl Med* paper as PMID 28954930 (doi:10.1126/scitranslmed.aam6072, in the molecular-substrate paragraph). The refractory-period figures remain without a primary source. The paragraph above is left as written.
 
 Two PMIDs initially guessed during preparation (5828044, 24559671) resolved to unrelated papers and were corrected to 14334366 and 24811377. That is the reason `tools/verify-citations.py` exists and runs in CI: PMIDs must never be inferred.

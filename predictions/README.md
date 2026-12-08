@@ -1,5 +1,7 @@
 # predictions
 
+> **Historical record.** Under decision D-004 (2026-11-21) no new predictions are registered; this folder is kept as the record of what was done. See [`ledger/DECISIONS.md`](../ledger/DECISIONS.md).
+
 Predictions registered against published data that the programme has not yet
 read (PROGRAMME.md, "What would count as progress"). Each prediction has its
 own folder. Its `REGISTRATION.md` states the claim, the scoring rule, the

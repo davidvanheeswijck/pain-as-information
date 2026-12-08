@@ -12,9 +12,13 @@ resolve, and marks what it could not verify.
 | [E-04](04-quantum-audit.md) | Quantum effects in biology, and quantum technology for neuroscience | Branch B, Branch C |
 | [E-05](05-crps.md) | CRPS: mechanism, natural history, and why treatment fails | PB-2, PB-3, PB-5 |
 | [E-06](06-prior-art-ai-harness.md) | Prior art on multi-model harnesses for hypothesis evaluation | the harness itself |
+| [E-07](07-photobiomodulation.md) | Photobiomodulation and laser therapy for neuropathic pain | HC-3, HC-4, PB-3 |
+| [E-08](08-neuromodulation-gaps.md) | Neuromodulation and interventional modalities missed by E-03 and E-05 (peripheral nerve stimulation and others) | E-03, E-05 |
 | [E-10](10-descending-modulation.md) | The pain brake: descending modulation, what the CPM test measures and predicts | HC-2, HC-3, PB-2, PB-3, S-2 |
 | [E-11](11-evidence-map.md) | Evidence map for the three questions, from full texts: which generator, why ganglion-stimulation benefit fades, whether allodynia and background pain separate | D-003, S-3 |
 | [E-12](12-lumbar-root-compression.md) | Lumbar stenosis and nerve-root compression in CRPS-labelled lower-limb pain: mimic or contributor, tests that separate them, the foramen and the stimulation lead, imaging with an implant | D-004, E-05 §1 and §8a, E-11 Q-A and Q-B |
+
+There is no E-09 in this repository; the number is not used here.
 
 ## Rules
 
@@ -52,8 +56,10 @@ change, and git history holds the diff.
 
 ## Maintenance
 
-From 2026-11-21 the briefs are maintained, not extended (D-004,
-`../ledger/DECISIONS.md`).
+From 2026-11-21 the briefs are maintained and updated when relevant papers appear
+(D-004, `../ledger/DECISIONS.md`). E-12 was added on 2026-11-23 at the
+programme owner's request
+(`../intent/evidence/2026-11-23-lumbar-root-compression-brief.md`).
 
 **Updating a brief.** When a relevant paper appears, add it under the rules
 above: the identifier resolves, the queries are logged, the full text is read
@@ -102,4 +108,5 @@ Tracked in [../ledger/OPEN.md](../ledger/OPEN.md) so they stay visible rather
 than being quietly forgotten. The largest at present: no published estimate
 exists for the information rate of a single nociceptor axon in bits per second,
 which is a striking hole for a programme premised on nociception being an
-information problem.
+information problem. C-005 found this framing ill-posed as stated, because an
+information rate depends on the stimulus ensemble (`../ledger/REFUTED.md`, C-005).

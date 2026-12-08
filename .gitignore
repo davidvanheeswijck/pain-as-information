@@ -8,6 +8,10 @@
 # a public repository.
 tools/.privacy-names
 
+# Institution names for the same backstop. Local only for the same reason: a
+# public list of the institutions that must not appear is itself identifying.
+tools/.privacy-institutions
+
 # Caches
 .citation-cache.json
 __pycache__/
