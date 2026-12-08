@@ -61,6 +61,53 @@ class DecideCI(unittest.TestCase):
             self.assertIn(label, {"A", "B", "INCONCLUSIVE"})
 
 
+class Guards(unittest.TestCase):
+    def test_non_finite_values_raise(self):
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            vals = [0.5, 0.6, 0.4, 0.55, 0.45, 0.5, 0.52, 0.48, 0.51, 0.49, bad]
+            with self.assertRaises(ValueError):
+                vd.decide(vals, 1.0)
+            with self.assertRaises(ValueError):
+                vd.mean_ci(vals)
+
+    def test_non_finite_single_value_raises_rather_than_hide_behind_min_n(self):
+        with self.assertRaises(ValueError):
+            vd.decide([float("nan")], 1.0)
+
+    def test_non_finite_threshold_raises(self):
+        with self.assertRaises(ValueError):
+            vd.decide([0.5] * 10, float("nan"))
+
+    def test_zero_variance_opt_in_is_inconclusive_with_reason(self):
+        label, reason = vd.decide([2.0] * 12, 1.0, above="A", below="B",
+                                  reject_zero_variance=True)
+        self.assertEqual(label, "INCONCLUSIVE")
+        self.assertIn("zero variance", reason)
+
+    def test_zero_variance_default_is_unchanged(self):
+        # S-003 P1 (1.0 in every seed, threshold 0.80) is SUPPORTED in the
+        # committed results; the default must keep reproducing that.
+        self.assertEqual(vd.decide([1.0] * 18, 0.8, above="SUPPORTED",
+                                   below="REFUTED")[0], "SUPPORTED")
+
+    def test_non_tabled_ci_with_small_df_raises(self):
+        with self.assertRaises(ValueError):
+            vd.t_crit(10, ci=0.90)
+        with self.assertRaises(ValueError):
+            vd.decide([0.5 + 0.01 * i for i in range(12)], 1.0, ci=0.99)
+
+    def test_non_tabled_ci_with_large_df_still_approximates(self):
+        self.assertAlmostEqual(vd.t_crit(60, ci=0.99), 2.660, places=2)
+
+    def test_tabled_ci_is_unchanged(self):
+        self.assertEqual(vd.t_crit(17), 2.110)
+        self.assertEqual(vd.t_crit(30), 2.042)
+
+    def test_invalid_ci_raises(self):
+        with self.assertRaises(ValueError):
+            vd.t_crit(100, ci=1.0)
+
+
 @unittest.skipUnless(C008_MAIN.exists(), "committed C-008 results not present")
 class RecordedC008(unittest.TestCase):
     def setUp(self):
