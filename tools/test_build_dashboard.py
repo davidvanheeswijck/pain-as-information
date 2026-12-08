@@ -240,7 +240,7 @@ class EvidenceRows(unittest.TestCase):
     def test_retraction_note_is_explained_and_dated(self):
         row = evidence_row(build(BRIEFS), "04")
         self.assertIn(
-            "one passage of this brief was withdrawn and re-verified (1 September 2026).", row
+            "passages of this brief were withdrawn and re-verified (1 September 2026).", row
         )
         self.assertIn("Retraction note:", row)
         self.assertNotIn("RETRACTION</span>", row)

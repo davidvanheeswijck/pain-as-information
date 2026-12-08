@@ -1202,7 +1202,7 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
         # heading as written.
         if "re-verification" in e["retraction_note"].lower():
             when = f' ({e["retraction_date"]})' if e["retraction_date"] else ""
-            return f"one passage of this brief was withdrawn and re-verified{when}."
+            return f"passages of this brief were withdrawn and re-verified{when}."
         return e["retraction_note"]
 
     def ev_title_cell(e: dict) -> str:
