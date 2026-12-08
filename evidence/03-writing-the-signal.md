@@ -102,6 +102,8 @@ A physical caution for anyone extrapolating kilohertz carriers: Keesey R, Hofsto
 
 **ACCURATE:** Deer TR, Levy RM, Kramer J, Poree L, et al. *Pain* 2017;158(4):669-81. PMID 28030470, doi:10.1097/j.pain.0000000000000814. Pivotal, prospective, multicentre, randomised **comparative effectiveness** trial, 152 subjects with CRPS or causalgia of the lower extremities, DRG stimulation versus dorsal column SCS. Treatment success at 3 months **81.2% DRG versus 55.7% SCS, p<0.001**, maintained at 12 months. Less postural paraesthesia variation (p<0.001) and less extraneous stimulation (p=0.014). **Unblinded. St. Jude Medical (now Abbott) employees are co-authors.** No sham arm exists for DRG stimulation anywhere.
 
+**Correction, 2026-12-08.** The last sentence above is superseded for the technique as a whole. It remains true of this pivotal comparative trial. Sham-controlled DRG evidence exists: `05-crps.md` §4 ("Correction, 2026-09-01: sham-controlled DRG evidence does exist") and §6b ("The important one: the sham-controlled DRG trial is published, and it is positive") report it, and `11-evidence-map.md` row B9 reads it (Piedade et al. 2022 and 2023, Tabatabaei et al. 2026). The original sentence is left as written.
+
 ### Why the DRG is the most convincing tuning story in clinical neuromodulation
 
 The mechanism is anatomically privileged. The DRG T-junction is a natural low-pass filter, and stimulation amplifies that filter rather than blocking the axon.

@@ -1,7 +1,7 @@
 # Pain as Information
 
 This repository is now a **public evidence base on chronic neuropathic pain as a
-signalling problem**. It holds ten evidence briefs, a record of nine refuted
+signalling problem**. It holds eleven evidence briefs, a record of nine refuted
 conjectures, seven simulations (two closed conjectures, C-004 and C-008; five
 later ones: S-1, S-1b, S-2 and S-2b were built on published biophysical models,
 and S-3 was a decision-analysis model with elicited likelihoods), a closed
@@ -143,7 +143,8 @@ brutally fast, which is why the strongest published proposals in this space
 remain contested after two decades. There is, further, essentially no published
 work connecting quantum effects specifically to nociception. Anything entering
 this repository through that door has to pass a quantitative decoherence gate
-before anyone spends another sentence on it.
+before anyone spends another sentence on it. (Historical: this describes the
+rule while conjectures were being filed; no new conjectures are filed under D-004.)
 
 There is a third reading of "quantum" that is neither of these: **quantum
 technology applied to neuroscience** rather than quantum effects inside
@@ -219,7 +220,7 @@ The design commitments behind that loop are in
   model-lab diversity, because a panel of one lab's models agreeing with itself
   is not independent evidence.
 - **Citations are resolved, not trusted.** Every reference in a conjecture or
-  an evidence brief is checked against Crossref, PubMed, OpenAlex, arXiv or
+  an evidence brief is checked against Crossref, DataCite, PubMed, arXiv or
   ClinicalTrials.gov by a script that runs in CI. A fabricated reference fails
   the build.
 
@@ -227,7 +228,7 @@ The design commitments behind that loop are in
 
 | Path | What lives there |
 |---|---|
-| `evidence/` | The research base. Ten briefs (E-01 to E-08, E-10, E-11), each separating established from contested from speculative. |
+| `evidence/` | The research base. Eleven briefs (E-01 to E-08, E-10 to E-12; there is no E-09), each separating established from contested from speculative. |
 | `predictions/` | Two registrations of one prediction (P-003, P-004) and their unscorable results. No further predictions are registered (D-004). |
 | `conjectures/` | Numbered hypotheses. One file each, template enforced. |
 | `pipeline/gates/` | The adversarial prompts. The interesting part. |
@@ -244,7 +245,7 @@ briefs honest.
     cp .env.example .env && $EDITOR .env      # REQUESTY_API_KEY; .env is gitignored
     tools/lint-conjecture.py conjectures/C-001-*.md
     tools/verify-citations.py evidence/*.md
-    tools/panel.sh conjectures/C-001-*.md
+    tools/panel.sh conjectures/C-001-*.md     # historical: paused under D-004, shown for the record
 
 Review runs are routed through an EU-hosted, zero-retention endpoint by
 default, and the runner reads the router's own model metadata and refuses to
@@ -281,12 +282,15 @@ went first. Reasons and re-proposal conditions are in
   positive control passed. The available observations do not localise the
   generator within the modelled ranges.
 
-**One evidence brief since the independent review.** E-10, on descending
-modulation (the "pain brake"), found a weak handle: the test is a difference
-between two pain ratings with poor between-session reliability, the founding
-predictive claims have not replicated cleanly, and two small CRPS cohorts found
-the brake not reduced. It is the only thing the programme learned about the
-world in that period, and it is negative.
+**Evidence briefs since the independent review (2026-11-16).** E-10 (2026-11-18),
+on descending modulation (the "pain brake"), found a weak handle: the test is a
+difference between two pain ratings with poor between-session reliability, the
+founding predictive claims have not replicated cleanly, and two small CRPS
+cohorts found the brake not reduced. E-11 (2026-11-19) was the evidence map
+that met the stop rule (see below), and E-12 (2026-11-23) was added at the
+owner's request after D-004 (`ledger/OPEN.md`, "Evidence added since the
+independent review"). E-10 is negative; E-11 and E-12 report that the numbers
+they looked for were not found by their queries.
 
 **The review of 2026-11-19** applied the test in PROGRAMME.md. No prediction
 since the programme opened was novel, testable and then confirmed by evidence
@@ -334,14 +338,19 @@ sensor sensitivity blocks magnetic detection of C-fibre traffic. Simulation
 refuted it, and showed that three requirements together are needed, each
 failing alone: channel matching around 1 part in 10⁴, local myogenic
 interference controlled, and a sensor near 0.2 fT/√Hz. That is a specification,
-and under D-003 it is parked, not pursued.
+and under D-003 it is parked, not pursued. It is not a calibrated one: the
+forward model gives 4.524 pT where about 1 pT is measured in humans, and the
+check passed only on an order-of-magnitude tolerance band (`ledger/OPEN.md`,
+"Independent review, 2026-11-16", finding (d)).
 
 ### What is still missing
 
 `ledger/OPEN.md` is the honest current state and lists the gaps, including the
 fact that **nobody has ever measured the information rate of a nociceptor axon
 in bits per second**, which is a conspicuous hole for a programme premised on
-pain being an information problem. It also records the harness defects.
+pain being an information problem. (C-005, refuted, found that framing
+ill-posed as stated: the quantity depends on the stimulus ensemble; see
+`ledger/REFUTED.md`, C-005.) It also records the harness defects.
 
 ## Licence
 

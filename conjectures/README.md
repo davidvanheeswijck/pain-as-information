@@ -1,5 +1,7 @@
 # Conjectures
 
+> **Historical record.** New conjectures are paused under D-004 (2026-11-21; drafted, pending the owner's confirmation); this folder is kept as the record of what was done. See [`ledger/DECISIONS.md`](../ledger/DECISIONS.md).
+
 One file per conjecture, numbered `C-0NN-slug.md`, structured by
 [TEMPLATE.md](TEMPLATE.md) and enforced by `tools/lint-conjecture.py`.
 
