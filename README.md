@@ -12,7 +12,7 @@ or simulations are run, and the briefs are updated when relevant papers appear
 
 A plain-language companion page of questions for people preparing an
 appointment is here:
-[Questions to bring to a treating team](evidence/companion/questions-for-a-treating-team.md).
+[Questions to bring to an appointment about long-standing nerve pain](evidence/00-questions-for-a-treating-team.md).
 It is a list of questions, not advice.
 
 **What it set out to do.** It began as a research programme asking whether
@@ -234,7 +234,7 @@ The design commitments behind that loop are in
 
 | Path | What lives there |
 |---|---|
-| `evidence/` | The research base. Eleven briefs (E-01 to E-08, E-10 to E-12; there is no E-09), each separating established from contested from speculative, and one companion page of questions in `evidence/companion/`, which is not a brief. |
+| `evidence/` | The research base. Eleven briefs (E-01 to E-08, E-10 to E-12; there is no E-09), each separating established from contested from speculative, and one companion page of questions (`evidence/00-questions-for-a-treating-team.md`), which is not a brief. |
 | `predictions/` | Two registrations of one prediction (P-003, P-004) and their unscorable results. No further predictions are registered (D-004). |
 | `conjectures/` | Numbered hypotheses. One file each, template enforced. |
 | `pipeline/gates/` | The adversarial prompts. The interesting part. |

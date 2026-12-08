@@ -1,4 +1,4 @@
-# Questions to bring to a treating team
+# Questions to bring to an appointment about long-standing nerve pain
 
 A page of questions to bring to an appointment. It is not medical advice.
 Each question comes with what published studies show and do not show.
@@ -12,7 +12,7 @@ this page to your team. The team knows your case; this page does not.
 
 **It is not advice.** Nothing here is a diagnosis, a recommendation or a
 protocol, and it does not replace the treating team
-([ETHICS.md](../../ETHICS.md), section 3). Nothing on this page is a basis
+([ETHICS.md](../ETHICS.md), section 3). Nothing on this page is a basis
 for changing a device, a drug or a therapy. The numbers describe groups of
 people in studies. They say nothing about any one person.
 
@@ -77,8 +77,8 @@ developed the criteria they validate.
 
 <details><summary>Where this comes from</summary>
 
-[E-12](../12-lumbar-root-compression.md) row R4, `number read in full text`;
-[E-05](../05-crps.md) section 1 (correction of 2026-11-23). PMID 20493633.
+[E-12](12-lumbar-root-compression.md) row R4, `number read in full text`;
+[E-05](05-crps.md) section 1 (correction of 2026-11-23). PMID 20493633.
 
 </details>
 
@@ -131,7 +131,7 @@ visible neuroma is not shown to be what generates the pain.
 
 <details><summary>Where this comes from</summary>
 
-[E-11](../11-evidence-map.md) rows A8 and A10, both `number from abstract
+[E-11](11-evidence-map.md) rows A8 and A10, both `number from abstract
 only`. PMID 21701028, PMID 40211731.
 
 </details>
@@ -461,7 +461,7 @@ unclear, ask them to explain it.
 - Several key papers were read only as abstracts. "Where this comes from"
   says which.
 - Every "was not found" is limited to the searches logged in the brief named
-  under the question ([EPISTEMICS.md](../../EPISTEMICS.md), rule 11). It is
+  under the question ([EPISTEMICS.md](../EPISTEMICS.md), rule 11). It is
   not a claim that nothing exists.
 - It covers part of what the briefs contain, and it ranks nothing. The order
   of the questions means nothing.

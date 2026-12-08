@@ -6,7 +6,7 @@ resolve, and marks what it could not verify.
 
 | Brief | Subject | Bears on |
 |---|---|---|
-| [Companion](companion/questions-for-a-treating-team.md) | Questions to bring to a treating team, in plain language, each with what the briefs show and do not show. A companion page, not a brief, for people preparing questions for an appointment. | E-05, E-11, E-12 |
+| [Companion](00-questions-for-a-treating-team.md) | Questions to bring to a treating team, in plain language, each with what the briefs show and do not show. A companion page, not a brief, for people preparing questions for an appointment. | E-05, E-11, E-12 |
 | [E-01](01-nociceptive-coding.md) | How pain information is encoded on nerves | HC-1, HC-2 |
 | [E-02](02-reading-the-signal.md) | Reading neural signals from nerve and cord in humans | HC-2, HC-4 |
 | [E-03](03-writing-the-signal.md) | Writing to, tuning and selectively blocking nerve signals | HC-1, HC-3, HC-4, PB-4 |
