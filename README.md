@@ -1,7 +1,7 @@
 # Pain as Information
 
 This repository is now a **public evidence base on chronic neuropathic pain as a
-signalling problem**. It holds eleven evidence briefs, a record of nine refuted
+signalling problem**. It holds eleven evidence briefs and one companion page of questions, a record of nine refuted
 conjectures, seven simulations (two closed conjectures, C-004 and C-008; five
 later ones: S-1, S-1b, S-2 and S-2b were built on published biophysical models,
 and S-3 was a decision-analysis model with elicited likelihoods), a closed
@@ -9,6 +9,11 @@ research programme, and the method that was used. It is kept open as an evidence
 resource only ([D-004](ledger/DECISIONS.md), 2026-11-21): no further predictions
 or simulations are run, and the briefs are updated when relevant papers appear
 (the owner's decision). No prediction was scored against unread data.
+
+A plain-language companion page of questions for people preparing an
+appointment is here:
+[Questions to bring to an appointment about long-standing nerve pain](evidence/00-questions-for-a-treating-team.md).
+It is a list of questions, not advice.
 
 **What it set out to do.** It began as a research programme asking whether
 chronic neuropathic pain can be treated as a **signalling** problem rather than
@@ -229,7 +234,7 @@ The design commitments behind that loop are in
 
 | Path | What lives there |
 |---|---|
-| `evidence/` | The research base. Eleven briefs (E-01 to E-08, E-10 to E-12; there is no E-09), each separating established from contested from speculative. |
+| `evidence/` | The research base. Eleven briefs (E-01 to E-08, E-10 to E-12; there is no E-09), each separating established from contested from speculative, and one companion page of questions (`evidence/00-questions-for-a-treating-team.md`), which is not a brief. |
 | `predictions/` | Two registrations of one prediction (P-003, P-004) and their unscorable results. No further predictions are registered (D-004). |
 | `conjectures/` | Numbered hypotheses. One file each, template enforced. |
 | `pipeline/gates/` | The adversarial prompts. The interesting part. |

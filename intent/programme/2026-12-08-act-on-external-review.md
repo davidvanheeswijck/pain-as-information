@@ -16,11 +16,11 @@ An external, read-only review of the public repository found: details that toget
 ## What is done under this intent
 | ID | Decision | State |
 |---|---|---|
-| XR-1 | The list of institution names leaves the public privacy check and moves to a local, untracked file. Case-specific phrases in public text are generalised. | decided |
-| XR-2 | Stale counts, indexes and statements are corrected; where a brief is corrected, a dated note is added and the original text stays readable. | decided |
-| XR-3 | Defects in the citation checker, the privacy check and the verdict helper are fixed; CI runs the verdict tests and a new check of the evidence folder. | decided |
-| XR-4 | A person reads the key papers held only as abstracts; the briefs are updated from what is read. No prediction is registered. | decided |
-| XR-5 | A plain-language companion of questions for a treating team, and the evidence first on the dashboard. | decided, not started |
+| XR-1 | The list of institution names leaves the public privacy check and moves to a local, untracked file. Case-specific phrases in public text are generalised. | built (PR #33); history and the remaining reference-centre names await the owner |
+| XR-2 | Stale counts, indexes and statements are corrected; where a brief is corrected, a dated note is added and the original text stays readable. | built (PR #34) |
+| XR-3 | Defects in the citation checker, the privacy check and the verdict helper are fixed; CI runs the verdict tests and a new check of the evidence folder. | built (PR #35), running in CI |
+| XR-4 | A person reads the key papers held only as abstracts; the briefs are updated from what is read. No prediction is registered. | list of ten papers handed to the owner 08/12/2026; reading not started |
+| XR-5 | A plain-language companion of questions for a treating team, and the evidence first on the dashboard. | companion built (this PR); dashboard in a sibling PR |
 
 ## Not decided here (the owner's to decide)
 - Whether the git history is rewritten to remove what is corrected under XR-1.
