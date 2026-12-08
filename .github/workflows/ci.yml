@@ -1,6 +1,6 @@
 name: gates
 
-# Six mechanical checks that do not need a model and do not cost a token.
+# Seven mechanical checks that do not need a model and do not cost a token.
 # They are the floor: a document that fails these should never reach a panel.
 on:
   push:
