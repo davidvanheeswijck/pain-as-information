@@ -25,7 +25,8 @@ There is no E-09 in this repository; the number is not used here.
 **Every identifier resolves.** `tools/verify-citations.py` runs over this
 directory in CI. A DOI, PMID, PMCID, arXiv id or NCT number that does not
 resolve fails the build. Anything deliberately unresolvable carries
-`[UNVERIFIED]` in the same sentence, which the verifier honours.
+`[UNVERIFIED]` next to that identifier (it covers only the nearest one on its
+line), which the verifier honours.
 
 **Resolution is not support.** A citation that exists may still not say what it
 is cited for. Only 51.5% of sentences in generative search output are fully

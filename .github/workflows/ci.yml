@@ -1,6 +1,6 @@
 name: gates
 
-# Three mechanical checks that do not need a model and do not cost a token.
+# Seven mechanical checks that do not need a model and do not cost a token.
 # They are the floor: a document that fails these should never reach a panel.
 on:
   push:
@@ -61,7 +61,19 @@ jobs:
         # minute must not turn the build red: that would train everyone to
         # ignore this job, which is exactly the failure it exists to prevent.
         # Unresolvable identifiers still fail. Unreachable ones only warn.
-        run: tools/verify-citations.py evidence/ conjectures/
+        run: tools/verify-citations.py evidence/ conjectures/ ledger/ README.md
+
+      # Structure of the evidence briefs: index rows, Source status tags,
+      # dated corrections. See tools/README.md "Evidence lint".
+      - name: evidence structure
+        run: tools/lint-evidence.py
+
+      # Offline unit tests for the tools and the seed-ensemble verdict guard.
+      # All three are standard library only (the simulations' numpy is needed
+      # by the simulations, not by verdict.py or its test).
+      - name: tool and verdict tests
+        run: |
+          python3 -m unittest tools/test_verify_citations.py tools/test_lint_evidence.py simulations/test_verdict.py -v
 
       # Every number on docs/index.html is derived from this repository, and
       # a dashboard that has drifted from the data is worse than no dashboard,

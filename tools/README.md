@@ -3,6 +3,10 @@
 Standard library Python and bash. No pip dependencies, so this runs on a bare
 CI runner and on a laptop with no virtualenv.
 
+`panel.sh`, `review.sh`, `tally.py` and `lint-conjecture.py` are kept as
+historical tooling under D-004 (`ledger/DECISIONS.md`); the programme that used
+them is closed and they are not maintained.
+
 | Tool | What it does |
 |---|---|
 | `review.sh` | One gate, one model, one verdict. Verifies routing before spending a token and stamps what the router said into the output. |
@@ -12,6 +16,7 @@ CI runner and on a laptop with no virtualenv.
 | `verify-citations.py` | Resolves every DOI, PMID, PMCID, arXiv id and NCT number against a real registry. |
 | `lint-conjecture.py` | Structural linter. Rejects a conjecture that does not say what would refute it. |
 | `lint-privacy.py` | Backstop for the privacy firewall in ETHICS.md. |
+| `lint-evidence.py` | Structural linter for `evidence/`: index rows, Source status tags, dated corrections. |
 | `new-requesty-key.sh` | Mints a project-scoped router key with its own monthly budget. |
 
 ## Setup
@@ -108,7 +113,73 @@ sentences in generative search output are fully supported by their citations
 
 Set `CROSSREF_MAILTO` and, if you have one, `NCBI_API_KEY`. Both registries
 give politer service to clients that identify themselves, and the NCBI key
-raises the rate limit from 3 to 10 requests per second.
+raises the rate limit from 3 to 10 requests per second. The key travels in the
+query string, so the tool redacts `api_key=` (and the key's own value) from
+everything it prints.
+
+**Lists.** `PMIDs 1, 2, 3`, `PMIDs 1 and 2`, `PMIDs 1, 2 and 3`, `PMID 1, 2` and
+`PMID 1; PMID 2` each yield one identifier per number, and a list that ends a
+line on a comma or "and" continues on the next line (each ID is reported at its
+own line). A number after the first is a list member only if it has 5-8 digits
+and what follows it ends or continues the list: end of line, one of `, ; . ) ] |`,
+" and " plus another number, or a verb such as "are"/"include"/"against". "PMID
+1234567, 20000 patients", "..., 12345-12350" and "..., 2345678 mice" capture only
+the first. A 9-digit number after "PMID" is no longer extracted at all (it is not
+a PMID). PMCIDs are matched one by one and need no list handling.
+
+Two known limits of the list rule. (a) A 5-8 digit count directly after a PMID is
+still read as a list member when it is followed by one of the allowed verbs, by
+`, ; . ) ] |` or by the end of the line ("PMID 1234567, 20000 were enrolled",
+"PMID 1234567, 20000."), so write counts away from PMID lists. (b) A genuine list
+member followed by anything else (an opening parenthesis, a colon, a marker such
+as `[UNVERIFIED]`, "doi:", a noun, "n = ...") is not extracted, so give such an
+identifier its own "PMID n". To keep (b) from being silent, a 7-8 digit number
+that directly follows a list separator and is refused this way (across a wrapped
+line too) gets a WARN "possible PMID not checked: write it as its own 'PMID n'".
+It never changes the exit code, is not cached and is not looked up; 5-6 digit
+refusals stay silent because they are usually counts.
+
+**`[UNVERIFIED]`.** The marker covers the one identifier nearest to it on the
+same line (a tie goes to the identifier before it, and anything more than 80
+characters away is not covered). It no longer hides a broken neighbour, so each
+identifier of an unverified paper or list needs its own marker.
+
+**Retraction warning.** If PubMed lists the record as a "Retracted Publication",
+or Crossref's `updated-by` / `relation` names a retraction, the tool prints a
+WARN `RETRACTED`. It never fails the build. A line that carries the literal tag
+`[RETRACTED]` has acknowledged it and is not warned. Unlike `[UNVERIFIED]`,
+this tag is not scoped: it silences every identifier on its line. A retraction
+is also appended to an existing warning (for example an `[UNVERIFIED]` one). The flag is read from fresh
+responses: an entry cached before this existed has no retraction field, so run
+once with `--no-cache` to refresh them.
+
+**Network trouble.** HTTP 403, 429, 5xx, timeouts, malformed bodies and
+unexpected response shapes are all "unreachable": they warn, are never cached,
+and become failures under `--strict-network`. A `Retry-After` sleep is capped at
+30 seconds. The cache is written atomically; if it cannot be written the tool
+warns on stderr and carries on.
+
+Offline tests: `python3 -m unittest tools/test_verify_citations.py`.
+
+## Verdict helper
+
+`simulations/verdict.py` raises `ValueError` on non-finite input and on a `ci`
+other than 0.95 with df < 30. Its zero-variance guard
+(`reject_zero_variance=True`) is **off by default**. That is a known limitation,
+kept so that S-003's recorded result (P1, 1.0 in every seed, SUPPORTED) stays
+reproducible; the simulations are closed (D-004).
+
+## Evidence lint
+
+    tools/lint-evidence.py
+
+Runs in CI. Three checks, each failing with `file:line`: every
+`evidence/NN-*.md` has a row in the index table of `evidence/README.md`; every
+table with a "Source status" column carries exactly one of the four backticked
+tags in that column (a pipe inside backticks does not split a cell; a row whose
+cell count differs from the header is reported rather than guessed at); and
+every paragraph starting `**Correction,` carries a real ISO date straight after
+the comma. Tests: `python3 -m unittest tools/test_lint_evidence.py`.
 
 ## Privacy backstop
 

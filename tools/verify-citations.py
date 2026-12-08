@@ -57,6 +57,7 @@ DEFAULT_TIMEOUT = 15.0
 DEFAULT_JOBS = 4
 CACHE_FAILURE_TTL_SECONDS = 7 * 24 * 3600
 RETRY_DELAYS = (1.0, 2.0, 4.0)  # seconds, applied between retry attempts
+MAX_RETRY_AFTER = 30.0  # cap on a server-supplied Retry-After sleep, seconds
 
 # host -> max requests/second. Authoritative regardless of --jobs.
 RATE_LIMITS: Dict[str, float] = {
@@ -68,7 +69,28 @@ RATE_LIMITS: Dict[str, float] = {
 }
 
 DOI_RE = re.compile(r"10\.\d{4,9}/[-._;()/:A-Za-z0-9]+")
-PMID_RE = re.compile(r"PMID[:\s]+(\d{1,8})", re.IGNORECASE)
+# A PMID, then optionally a list of further PMIDs: "PMIDs 1, 2, 3", "PMIDs 1
+# and 2", "PMIDs 1, 2 and 3", "PMID 1, 2"; a list may wrap onto the next line
+# after a comma or "and". "PMID 1; PMID 2" needs no list handling: each is its
+# own match. A tail number is only a list member if it is a 5-8 digit number
+# whose right-hand side ends or continues the list (end of line, or one of
+# , ; . ) ] |, or " and " + another such number); "20000 patients",
+# "12345-12350" and "2345678 mice" are not.
+PMID_HEAD_RE = re.compile(r"PMIDs?[:\s]+(\d{1,8})(?!\d)", re.IGNORECASE)
+# A list may be followed by a verb or connective ("PMIDs 1 and 2 include",
+# "PMIDs 1, 2 against 3"); a noun ("patients", "steps", "mice") means the
+# number was a count, not a PMID.
+_VERBS = "are|is|were|was|include|includes|included|against|versus|vs"
+_LIST_END = rf"(?=\s*(?:$|[,;)\]|]|\.(?!\d))|\s+and\s+\d{{5,8}}(?!\d)|\s+and\s*$|\s+(?:{_VERBS})\b)"
+PMID_TAIL_RE = re.compile(r"(?:,\s*and\s+|,\s+|\s+and\s+)(\d{5,8})(?!\d)" + _LIST_END)
+PMID_WRAP_RE = re.compile(r"\s*(?:>\s*)*(?:and\s+)?(\d{5,8})(?!\d)" + _LIST_END)
+# A 7-8 digit number right after a list separator that the tail rule refused:
+# probably a PMID the list rule could not read, so it is reported, not looked up.
+PMID_REJECTED_RE = re.compile(r"(?:,\s*and\s+|,\s+|\s+and\s+)(\d{7,8})(?!\d)")
+PMID_REJECTED_WRAP_RE = re.compile(r"\s*(?:>\s*)*(?:and\s+)?(\d{7,8})(?!\d)")
+PMID_OPEN_END_RE = re.compile(r"(?:,|\s+and|,\s*and)\s*$")
+# Any key the tool could have put in a URL must never reach the output.
+_API_KEY_PARAM_RE = re.compile(r"(api_key=)[^&\s\"'<>)]*", re.IGNORECASE)
 PMCID_RE = re.compile(r"PMC\d{6,9}")
 ARXIV_NEW_RE = re.compile(r"arXiv:\s*(\d{4}\.\d{4,5}(?:v\d+)?)", re.IGNORECASE)
 ARXIV_OLD_RE = re.compile(r"arXiv:\s*([a-z-]+(?:\.[A-Z]{2})?/\d{7})", re.IGNORECASE)
@@ -83,6 +105,7 @@ UNVERIFIED_MARKER = "[UNVERIFIED]"
 CONTEXT_WINDOW = 80  # characters either side of a match, for the snippet
 PAIR_PROXIMITY = 150  # max character distance for a DOI/PMID cross-check pair
 MISMATCH_THRESHOLD = 0.6  # Jaccard word-overlap ratio below which we flag
+RETRACTED_TAG = "[RETRACTED]"  # on the same line: retraction is acknowledged
 
 
 # --------------------------------------------------------------------------
@@ -103,6 +126,7 @@ class Identifier:
     col: int
     context: str
     expected_unverified: bool
+    end: int = 0  # column just past the identifier, for marker scoping
 
 
 @dataclass
@@ -115,6 +139,7 @@ class ResolveResult:
     author: Optional[str] = None
     year: Optional[str] = None
     message: str = ""
+    retracted: bool = False
 
 
 @dataclass
@@ -125,10 +150,20 @@ class Finding:
     status: str  # ok | FAIL | warn | skip | MISMATCH
     info: str
     detail: Optional[str] = None  # extra context line, e.g. for FAIL
+    unreachable: bool = False  # warn because a registry could not be reached
 
 
 class NetworkError(Exception):
     """Raised after retries are exhausted; maps to UNREACHABLE, not a FAIL."""
+
+
+def redact(text: str) -> str:
+    """Remove any NCBI api_key (query-string parameter or literal value)."""
+    text = _API_KEY_PARAM_RE.sub(r"\1REDACTED", str(text))
+    key = os.environ.get("NCBI_API_KEY")
+    if key:
+        text = text.replace(key, "REDACTED").replace(urllib.parse.quote(key), "REDACTED")
+    return text
 
 
 # --------------------------------------------------------------------------
@@ -192,13 +227,16 @@ def http_get(
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return resp.getcode(), resp.read()
         except urllib.error.HTTPError as exc:
+            if exc.code == 403:
+                # A block or auth wall, not a statement about the record.
+                raise NetworkError("HTTP 403 (access refused)") from exc
             if exc.code == 429 or 500 <= exc.code < 600:
                 last_error = exc
                 if attempt < len(RETRY_DELAYS):
                     delay = RETRY_DELAYS[attempt]
                     retry_after = exc.headers.get("Retry-After") if exc.headers else None
                     if retry_after and retry_after.strip().isdigit():
-                        delay = float(retry_after)
+                        delay = min(float(retry_after), MAX_RETRY_AFTER)
                     time.sleep(delay)
                     continue
                 raise NetworkError(f"HTTP {exc.code} after retries") from exc
@@ -209,8 +247,8 @@ def http_get(
             if attempt < len(RETRY_DELAYS):
                 time.sleep(RETRY_DELAYS[attempt])
                 continue
-            raise NetworkError(str(exc)) from exc
-    raise NetworkError(str(last_error) if last_error else "exhausted retries")
+            raise NetworkError(redact(str(exc))) from exc
+    raise NetworkError(redact(str(last_error)) if last_error else "exhausted retries")
 
 
 def make_headers(mailto: str) -> Dict[str, str]:
@@ -270,12 +308,21 @@ class Cache:
     def save(self) -> None:
         if not self.enabled or self.path is None:
             return
+        tmp = self.path.with_name(self.path.name + f".tmp{os.getpid()}")
         try:
-            self.path.write_text(
+            tmp.write_text(
                 json.dumps(self.data, indent=2, sort_keys=True), encoding="utf-8"
             )
-        except OSError:
-            pass
+            os.replace(tmp, self.path)
+        except OSError as exc:
+            print(
+                f"warning: could not save citation cache {self.path}: {redact(str(exc))}",
+                file=sys.stderr,
+            )
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
 
 def result_to_cache_entry(result: ResolveResult) -> dict:
@@ -287,6 +334,7 @@ def result_to_cache_entry(result: ResolveResult) -> dict:
         "author": result.author,
         "year": result.year,
         "message": result.message,
+        "retracted": result.retracted,
     }
 
 
@@ -299,6 +347,7 @@ def cache_entry_to_result(entry: dict) -> ResolveResult:
         author=entry.get("author"),
         year=entry.get("year"),
         message=entry.get("message", ""),
+        retracted=bool(entry.get("retracted", False)),
     )
 
 
@@ -351,124 +400,136 @@ def clean_doi(raw: str) -> str:
     return doi
 
 
+def find_pmid_spans(
+    lines: List[str],
+) -> Tuple[Dict[int, List[Tuple[int, int, str]]], Dict[int, List[Tuple[int, int, str]]]]:
+    """All PMIDs per line number: each head, its list tail, and any wrapped
+    continuation lines (reported at their own line numbers). The second
+    mapping holds 7-8 digit numbers the tail rule refused (possible PMIDs)."""
+    spans: Dict[int, List[Tuple[int, int, str]]] = {}
+    rejected: Dict[int, List[Tuple[int, int, str]]] = {}
+
+    def put(line_no: int, m: "re.Match[str]", group: int = 1) -> int:
+        spans.setdefault(line_no, []).append((m.start(group), m.end(group), m.group(group)))
+        return m.end(group)
+
+    for i, line in enumerate(lines):
+        for head in PMID_HEAD_RE.finditer(line):
+            pos = put(i + 1, head)
+            cur = i
+            while True:
+                tail = PMID_TAIL_RE.match(lines[cur], pos)
+                if tail:
+                    pos = put(cur + 1, tail)
+                    continue
+                # A list that ends its line on a comma or "and" wraps.
+                if cur + 1 < len(lines) and PMID_OPEN_END_RE.fullmatch(lines[cur], pos):
+                    wrap = PMID_WRAP_RE.match(lines[cur + 1])
+                    if wrap:
+                        cur += 1
+                        pos = put(cur + 1, wrap)
+                        continue
+                    rej = PMID_REJECTED_WRAP_RE.match(lines[cur + 1])
+                    if rej:
+                        rejected.setdefault(cur + 2, []).append(
+                            (rej.start(1), rej.end(1), rej.group(1)))
+                else:
+                    rej = PMID_REJECTED_RE.match(lines[cur], pos)
+                    if rej:
+                        rejected.setdefault(cur + 1, []).append(
+                            (rej.start(1), rej.end(1), rej.group(1)))
+                break
+    return spans, rejected
+
+
+def apply_unverified_markers(line: str, line_idents: List[Identifier]) -> None:
+    """Mark the identifier nearest to each [UNVERIFIED] marker on this line.
+
+    A marker vouches for one identifier, not for every neighbour inside some
+    character window: otherwise one marker hides a broken citation next to it.
+    Distance is measured from the marker to the nearest edge of the identifier;
+    on a tie the identifier before the marker wins. Markers more than
+    CONTEXT_WINDOW characters from every identifier apply to none.
+    """
+    start = line.find(UNVERIFIED_MARKER)
+    while start != -1 and line_idents:
+        end = start + len(UNVERIFIED_MARKER)
+        best: Optional[Identifier] = None
+        best_key: Optional[Tuple[int, int]] = None
+        for ident in line_idents:
+            if ident.end <= start:
+                dist, side = start - ident.end, 0  # before the marker
+            elif ident.col >= end:
+                dist, side = ident.col - end, 1  # after the marker
+            else:
+                dist, side = 0, 0  # overlaps the marker text
+            if dist > CONTEXT_WINDOW:
+                continue
+            if best_key is None or (dist, side) < best_key:
+                best, best_key = ident, (dist, side)
+        if best is not None:
+            best.expected_unverified = True
+        start = line.find(UNVERIFIED_MARKER, end)
+
+
 def extract_identifiers(file_label: str, text: str) -> List[Identifier]:
     masked = mask_non_content(text)
     lines = masked.split("\n")
     identifiers: List[Identifier] = []
     idx = 0
+    pmid_spans, rejected_spans = find_pmid_spans(lines)
 
     for line_no, line in enumerate(lines, start=1):
-        for m in DOI_RE.finditer(line):
-            doi = clean_doi(m.group(0))
-            if not doi:
-                continue
-            ctx = make_context(line, m.start(), m.start() + len(doi))
-            identifiers.append(
+        line_idents: List[Identifier] = []
+
+        def add(id_type: str, normalised: str, display: str, start: int, end: int) -> None:
+            nonlocal idx
+            line_idents.append(
                 Identifier(
                     idx=idx,
-                    id_type="doi",
-                    normalised=doi,
-                    display=f"doi:{doi}",
+                    id_type=id_type,
+                    normalised=normalised,
+                    display=display,
                     file=file_label,
                     line=line_no,
-                    col=m.start(),
-                    context=ctx,
-                    expected_unverified=UNVERIFIED_MARKER in ctx,
+                    col=start,
+                    context=make_context(line, start, end),
+                    expected_unverified=False,
+                    end=end,
                 )
             )
             idx += 1
 
-        for m in PMID_RE.finditer(line):
-            pmid = m.group(1)
-            ctx = make_context(line, m.start(), m.end())
-            identifiers.append(
-                Identifier(
-                    idx=idx,
-                    id_type="pmid",
-                    normalised=pmid,
-                    display=f"PMID {pmid}",
-                    file=file_label,
-                    line=line_no,
-                    col=m.start(),
-                    context=ctx,
-                    expected_unverified=UNVERIFIED_MARKER in ctx,
-                )
-            )
-            idx += 1
+        for m in DOI_RE.finditer(line):
+            doi = clean_doi(m.group(0))
+            if doi:
+                add("doi", doi, f"doi:{doi}", m.start(), m.start() + len(doi))
+
+        for start, end, pmid in sorted(pmid_spans.get(line_no, [])):
+            add("pmid", pmid, f"PMID {pmid}", start, end)
+
+        for start, end, num in sorted(rejected_spans.get(line_no, [])):
+            add("possible_pmid", num, f"?{num}", start, end)
 
         for m in PMCID_RE.finditer(line):
             pmcid = m.group(0)
-            numeric = pmcid[3:]
-            ctx = make_context(line, m.start(), m.end())
-            identifiers.append(
-                Identifier(
-                    idx=idx,
-                    id_type="pmcid",
-                    normalised=numeric,
-                    display=pmcid,
-                    file=file_label,
-                    line=line_no,
-                    col=m.start(),
-                    context=ctx,
-                    expected_unverified=UNVERIFIED_MARKER in ctx,
-                )
-            )
-            idx += 1
+            add("pmcid", pmcid[3:], pmcid, m.start(), m.end())
 
         for pattern in (ARXIV_NEW_RE, ARXIV_OLD_RE):
             for m in pattern.finditer(line):
                 arxiv_id = m.group(1)
-                ctx = make_context(line, m.start(), m.end())
-                identifiers.append(
-                    Identifier(
-                        idx=idx,
-                        id_type="arxiv",
-                        normalised=arxiv_id,
-                        display=f"arXiv:{arxiv_id}",
-                        file=file_label,
-                        line=line_no,
-                        col=m.start(),
-                        context=ctx,
-                        expected_unverified=UNVERIFIED_MARKER in ctx,
-                    )
-                )
-                idx += 1
+                add("arxiv", arxiv_id, f"arXiv:{arxiv_id}", m.start(), m.end())
 
         for m in NCT_RE.finditer(line):
-            nct = m.group(0)
-            ctx = make_context(line, m.start(), m.end())
-            identifiers.append(
-                Identifier(
-                    idx=idx,
-                    id_type="nct",
-                    normalised=nct,
-                    display=nct,
-                    file=file_label,
-                    line=line_no,
-                    col=m.start(),
-                    context=ctx,
-                    expected_unverified=UNVERIFIED_MARKER in ctx,
-                )
-            )
-            idx += 1
+            add("nct", m.group(0), m.group(0), m.start(), m.end())
 
         for m in ISBN_RE.finditer(line):
             isbn = m.group(1)
-            ctx = make_context(line, m.start(), m.end())
-            identifiers.append(
-                Identifier(
-                    idx=idx,
-                    id_type="isbn",
-                    normalised=isbn,
-                    display=f"ISBN {isbn}",
-                    file=file_label,
-                    line=line_no,
-                    col=m.start(),
-                    context=ctx,
-                    expected_unverified=UNVERIFIED_MARKER in ctx,
-                )
-            )
-            idx += 1
+            add("isbn", isbn, f"ISBN {isbn}", m.start(), m.end())
+
+        apply_unverified_markers(
+            line, [i for i in line_idents if i.id_type != "possible_pmid"])
+        identifiers.extend(line_idents)
 
     return identifiers
 
@@ -581,7 +642,7 @@ def resolve_doi_datacite(
     try:
         status, body = http_get(url, headers, limiters["api.datacite.org"], timeout)
     except NetworkError as exc:
-        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE after 3 attempts ({exc})")
+        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE ({exc})")
     if status == 404:
         return ResolveResult(ok=False, message="not found in Crossref or DataCite")
     if status != 200:
@@ -611,6 +672,22 @@ def resolve_doi_datacite(
     )
 
 
+def crossref_is_retracted(msg: dict) -> bool:
+    """True if this Crossref record is marked as retracted by a later notice.
+
+    Looks at `updated-by` (notices that update this work) and at `relation`
+    (e.g. "is-retracted-by"). `update-to` is deliberately not read: it lives on
+    the notice itself, and a notice is not a retracted paper.
+    """
+    for upd in msg.get("updated-by") or []:
+        if isinstance(upd, dict) and "retract" in str(upd.get("type", "")).lower():
+            return True
+    relation = msg.get("relation")
+    if isinstance(relation, dict):
+        return any("retract" in str(k).lower() for k in relation)
+    return False
+
+
 def resolve_doi(
     doi: str, limiters: Dict[str, RateLimiter], headers: Dict[str, str], timeout: float
 ) -> ResolveResult:
@@ -618,7 +695,7 @@ def resolve_doi(
     try:
         status, body = http_get(url, headers, limiters["api.crossref.org"], timeout)
     except NetworkError as exc:
-        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE after 3 attempts ({exc})")
+        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE ({exc})")
     if status == 404:
         return resolve_doi_datacite(doi, limiters, headers, timeout)
     if status != 200:
@@ -649,6 +726,7 @@ def resolve_doi(
         source=source,
         author=strip_tags(author),
         year=str(year) if year else None,
+        retracted=crossref_is_retracted(msg),
     )
 
 
@@ -669,7 +747,7 @@ def resolve_esummary(
     try:
         status, body = http_get(url, headers, limiters["eutils.ncbi.nlm.nih.gov"], timeout)
     except NetworkError as exc:
-        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE after 3 attempts ({exc})")
+        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE ({exc})")
     if status != 200:
         return ResolveResult(ok=False, message=f"NCBI ESummary returned HTTP {status}")
     try:
@@ -688,8 +766,18 @@ def resolve_esummary(
     author = authors[0].get("name") if authors and isinstance(authors[0], dict) else None
     year_match = re.search(r"\d{4}", str(rec.get("pubdate", "")))
     year = year_match.group(0) if year_match else None
+    pubtypes = rec.get("pubtype") or []
+    retracted = isinstance(pubtypes, list) and any(
+        "retracted publication" in str(t).lower() for t in pubtypes
+    )
     return ResolveResult(
-        ok=True, registry=display_registry, title=title, source=source, author=author, year=year
+        ok=True,
+        registry=display_registry,
+        title=title,
+        source=source,
+        author=author,
+        year=year,
+        retracted=retracted,
     )
 
 
@@ -712,11 +800,11 @@ def resolve_pmcid(
 def resolve_arxiv(
     arxiv_id: str, limiters: Dict[str, RateLimiter], headers: Dict[str, str], timeout: float
 ) -> ResolveResult:
-    url = f"http://export.arxiv.org/api/query?id_list={urllib.parse.quote(arxiv_id)}"
+    url = f"https://export.arxiv.org/api/query?id_list={urllib.parse.quote(arxiv_id)}"
     try:
         status, body = http_get(url, headers, limiters["export.arxiv.org"], timeout)
     except NetworkError as exc:
-        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE after 3 attempts ({exc})")
+        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE ({exc})")
     if status != 200:
         return ResolveResult(ok=False, message=f"arXiv API returned HTTP {status}")
     try:
@@ -746,7 +834,7 @@ def resolve_nct(
     try:
         status, body = http_get(url, headers, limiters["clinicaltrials.gov"], timeout)
     except NetworkError as exc:
-        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE after 3 attempts ({exc})")
+        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE ({exc})")
     if status == 404:
         return ResolveResult(ok=False, message="not found in ClinicalTrials.gov")
     if status != 200:
@@ -842,13 +930,22 @@ def build_findings(
     identifiers: List[Identifier],
     results: Dict[str, ResolveResult],
     pairs: List[Tuple[int, int]],
+    line_text: Optional[Dict[int, str]] = None,
 ) -> List[Finding]:
     by_idx = {i.idx: i for i in identifiers}
     findings: Dict[int, Finding] = {}
+    line_text = line_text or {}
 
     for ident in identifiers:
         if ident.id_type == "isbn":
             findings[ident.idx] = Finding(ident, "skip", "not checkable")
+            continue
+        if ident.id_type == "possible_pmid":
+            findings[ident.idx] = Finding(
+                ident, "warn",
+                "possible PMID not checked: write it as its own 'PMID n'",
+                detail=f'L{ident.line}: "{ident.context}"',
+            )
             continue
 
         result = results[cache_key(ident.id_type, ident.normalised)]
@@ -868,7 +965,7 @@ def build_findings(
             continue
 
         if result.unreachable:
-            findings[ident.idx] = Finding(ident, "warn", result.message)
+            findings[ident.idx] = Finding(ident, "warn", result.message, unreachable=True)
         elif result.ok:
             findings[ident.idx] = Finding(ident, "ok", format_metadata(result))
         else:
@@ -907,6 +1004,25 @@ def build_findings(
             )
             findings[b_idx] = Finding(b, "MISMATCH", message_b, detail=f'L{b.line}: "{b.context}"')
 
+    # Retraction: a warning only, never a failure. A line that carries the
+    # literal [RETRACTED] tag has acknowledged it.
+    for ident in identifiers:
+        finding = findings.get(ident.idx)
+        if finding is None or finding.status not in ("ok", "MISMATCH", "warn"):
+            continue
+        if ident.id_type == "possible_pmid":
+            continue
+        result = results[cache_key(ident.id_type, ident.normalised)]
+        if result.ok and result.retracted and RETRACTED_TAG not in line_text.get(ident.line, ""):
+            if finding.status == "ok":
+                finding.status = "warn"
+                finding.info = f"RETRACTED per {result.registry}: {finding.info}"
+            else:
+                # Already a warning or a mismatch: keep it, add the retraction.
+                finding.info = f"{finding.info}; also RETRACTED per {result.registry}"
+            if not finding.detail:
+                finding.detail = f'L{ident.line}: "{ident.context}"'
+
     return [findings[i.idx] for i in identifiers]
 
 
@@ -921,7 +1037,7 @@ def resolve_all(
 ) -> Dict[str, ResolveResult]:
     targets: Dict[str, Tuple[str, str]] = {}
     for ident in identifiers:
-        if ident.id_type == "isbn":
+        if ident.id_type in ("isbn", "possible_pmid"):
             continue
         key = cache_key(ident.id_type, ident.normalised)
         targets.setdefault(key, (ident.id_type, ident.normalised))
@@ -967,9 +1083,9 @@ def print_human_report(
             counts[f.status] = counts.get(f.status, 0) + 1
             if quiet and f.status == "ok":
                 continue
-            print(f"  {f.status:<5}{f.identifier.line:>4}  {f.identifier.display:<28} {f.info}")
+            print(f"  {f.status:<5}{f.identifier.line:>4}  {f.identifier.display:<28} {redact(f.info)}")
             if f.detail:
-                print(f"        {f.detail}")
+                print(f"        {redact(f.detail)}")
         print()
     return counts
 
@@ -988,9 +1104,9 @@ def print_json_report(file_findings: "List[Tuple[str, List[Finding]]]") -> Dict[
                     "display": f.identifier.display,
                     "line": f.identifier.line,
                     "status": f.status,
-                    "info": f.info,
+                    "info": redact(f.info),
                     "context": f.identifier.context,
-                    "detail": f.detail,
+                    "detail": redact(f.detail) if f.detail else f.detail,
                 }
             )
         out["files"][file_label] = entries
@@ -1062,7 +1178,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         results = resolve_all(
             identifiers, cache, limiters, headers, args.timeout, args.jobs, ncbi_api_key
         )
-        findings = build_findings(identifiers, results, pairs)
+        line_text = {n: ln for n, ln in enumerate(text.split("\n"), start=1)}
+        findings = build_findings(identifiers, results, pairs, line_text)
         file_findings.append((file_label, findings))
 
     cache.save()
@@ -1070,7 +1187,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.strict_network:
         for _label, findings in file_findings:
             for f in findings:
-                if f.status == "warn" and "UNREACHABLE" in f.info:
+                if f.status == "warn" and f.unreachable:
                     f.status = "FAIL"
 
     if args.json:
