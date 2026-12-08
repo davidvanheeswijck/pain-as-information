@@ -114,7 +114,9 @@ raises the rate limit from 3 to 10 requests per second.
 
     tools/lint-privacy.py
 
-Runs in CI over every tracked file. It is a safety net, not the primary
+Runs in CI over every tracked file, but CI does not run the institution check
+or the personal-name check: both list files are local and absent on the runner,
+so those two run only on a machine that has the files. It is a safety net, not the primary
 control: the primary control is not writing case material into a public
 repository in the first place. It redacts its own output, because a privacy
 linter that prints the private data into a CI log has defeated itself.
@@ -122,6 +124,10 @@ linter that prints the private data into a CI log has defeated itself.
 To have it check for specific names, create `tools/.privacy-names`, one
 lowercase token per line. That file is gitignored by design, since a list of
 the names that must not appear is itself something you would not publish.
+
+The institution check works the same way: put hospital and insurer names, one
+per line (`#` comments allowed), in `tools/.privacy-institutions`. That file is
+also gitignored. Without it the institution check is skipped, with a notice.
 
 ## Dashboard
 
