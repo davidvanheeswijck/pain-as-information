@@ -204,9 +204,16 @@ also gitignored. Without it the institution check is skipped, with a notice.
 
     tools/build-dashboard.py
 
-Regenerates `docs/index.html`, a single self-contained page: conjecture
-status, the lineage graph, the calibration plot, the hard core board, panel
-history, the evidence base and the decision ledger. Standard library only,
+Regenerates `docs/index.html`, a single self-contained page. It opens with a
+plain-language notice (not medical advice) and a short introduction, then the
+evidence base (per brief: the title as the link, the one-line subject from the
+index table of `evidence/README.md`, date, dated correction notes, and either
+the rows per Source status tag or the ESTABLISHED / CONTESTED / SPECULATIVE
+counts, or "no labels in this brief"), then the decision ledger, then the
+"Archive: the original programme" part holding the conjecture status, the
+lineage graph, the calibration plot, the hard core board, panel history and
+the refuted list. A file `evidence/00-*.md` is a companion page: listed first
+under "Start here", not counted as a brief. Standard library only,
 inline SVG, no CDN, no build step, so it works offline and from `file://`.
 Nothing on it is hand-maintained; it is read from the same files everything
 else in this table reads from.
