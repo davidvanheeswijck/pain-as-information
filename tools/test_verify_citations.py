@@ -134,6 +134,56 @@ class PmidLists(unittest.TestCase):
                          ["7669706", "12222022", "6692908", "9643723"])
 
 
+class PossiblePmidWarning(unittest.TestCase):
+    def possible(self, text):
+        return [(i.line, i.normalised) for i in vc.extract_identifiers("t.md", text)
+                if i.id_type == "possible_pmid"]
+
+    def test_rejected_seven_digit_number_is_flagged(self):
+        text = "PMIDs 1234567, 7654321 (2019)"
+        self.assertEqual(ids_of(text), ["1234567"])
+        self.assertEqual(self.possible(text), [(1, "7654321")])
+
+    def test_after_and_with_n_equals(self):
+        text = "PMIDs 16306551, 17977931 and n = 152"
+        self.assertEqual(ids_of(text), ["16306551"])
+        self.assertEqual(self.possible(text), [(1, "17977931")])
+        text = "PMIDs 16306551, 17977931 [UNVERIFIED], 18579924 and n = 152"
+        # 17977931 is followed by a marker, so it is the rejected one.
+        self.assertEqual(ids_of(text), ["16306551"])
+        self.assertEqual(self.possible(text), [(1, "17977931")])
+
+    def test_five_and_six_digit_counts_stay_silent(self):
+        self.assertEqual(self.possible("PMID 1234567, 20000 patients"), [])
+        self.assertEqual(self.possible("PMID 1234567, 123456 patients"), [])
+
+    def test_seven_digit_noun_case_warns(self):
+        self.assertEqual(self.possible("PMID 1234567, 2345678 mice"), [(1, "2345678")])
+
+    def test_wrapped_rejected_number_is_flagged_at_its_own_line(self):
+        text = "PMIDs 1234567,\n7654321 (2019)"
+        self.assertEqual(self.possible(text), [(2, "7654321")])
+
+    def test_it_is_a_warning_never_looked_up_and_never_fails(self):
+        calls = []
+
+        def get(url, headers, limiter, timeout):
+            calls.append(url)
+            return 200, esummary_body("1234567")
+
+        code, out, _ = run_main("PMIDs 1234567, 7654321 (2019)\n", get)
+        self.assertEqual(code, 0)
+        self.assertIn("possible PMID not checked", out)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("1234567", calls[0])
+
+    def test_marker_is_not_stolen_by_a_possible_pmid(self):
+        text = "PMID 1234567, 7654321 (x) [UNVERIFIED]"
+        flags = {i.normalised: i.expected_unverified
+                 for i in vc.extract_identifiers("t.md", text)}
+        self.assertTrue(flags["1234567"])
+
+
 class UnverifiedScope(unittest.TestCase):
     def flags(self, line):
         return {i.normalised: i.expected_unverified

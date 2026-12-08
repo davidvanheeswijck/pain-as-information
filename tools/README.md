@@ -127,6 +127,18 @@ and what follows it ends or continues the list: end of line, one of `, ; . ) ] |
 the first. A 9-digit number after "PMID" is no longer extracted at all (it is not
 a PMID). PMCIDs are matched one by one and need no list handling.
 
+Two known limits of the list rule. (a) A 5-8 digit count directly after a PMID is
+still read as a list member when it is followed by one of the allowed verbs, by
+`, ; . ) ] |` or by the end of the line ("PMID 1234567, 20000 were enrolled",
+"PMID 1234567, 20000."), so write counts away from PMID lists. (b) A genuine list
+member followed by anything else (an opening parenthesis, a colon, a marker such
+as `[UNVERIFIED]`, "doi:", a noun, "n = ...") is not extracted, so give such an
+identifier its own "PMID n". To keep (b) from being silent, a 7-8 digit number
+that directly follows a list separator and is refused this way (across a wrapped
+line too) gets a WARN "possible PMID not checked: write it as its own 'PMID n'".
+It never changes the exit code, is not cached and is not looked up; 5-6 digit
+refusals stay silent because they are usually counts.
+
 **`[UNVERIFIED]`.** The marker covers the one identifier nearest to it on the
 same line (a tie goes to the identifier before it, and anything more than 80
 characters away is not covered). It no longer hides a broken neighbour, so each

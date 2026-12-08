@@ -84,6 +84,10 @@ _VERBS = "are|is|were|was|include|includes|included|against|versus|vs"
 _LIST_END = rf"(?=\s*(?:$|[,;)\]|]|\.(?!\d))|\s+and\s+\d{{5,8}}(?!\d)|\s+and\s*$|\s+(?:{_VERBS})\b)"
 PMID_TAIL_RE = re.compile(r"(?:,\s*and\s+|,\s+|\s+and\s+)(\d{5,8})(?!\d)" + _LIST_END)
 PMID_WRAP_RE = re.compile(r"\s*(?:>\s*)*(?:and\s+)?(\d{5,8})(?!\d)" + _LIST_END)
+# A 7-8 digit number right after a list separator that the tail rule refused:
+# probably a PMID the list rule could not read, so it is reported, not looked up.
+PMID_REJECTED_RE = re.compile(r"(?:,\s*and\s+|,\s+|\s+and\s+)(\d{7,8})(?!\d)")
+PMID_REJECTED_WRAP_RE = re.compile(r"\s*(?:>\s*)*(?:and\s+)?(\d{7,8})(?!\d)")
 PMID_OPEN_END_RE = re.compile(r"(?:,|\s+and|,\s*and)\s*$")
 # Any key the tool could have put in a URL must never reach the output.
 _API_KEY_PARAM_RE = re.compile(r"(api_key=)[^&\s\"'<>)]*", re.IGNORECASE)
@@ -396,10 +400,14 @@ def clean_doi(raw: str) -> str:
     return doi
 
 
-def find_pmid_spans(lines: List[str]) -> Dict[int, List[Tuple[int, int, str]]]:
+def find_pmid_spans(
+    lines: List[str],
+) -> Tuple[Dict[int, List[Tuple[int, int, str]]], Dict[int, List[Tuple[int, int, str]]]]:
     """All PMIDs per line number: each head, its list tail, and any wrapped
-    continuation lines (reported at their own line numbers)."""
+    continuation lines (reported at their own line numbers). The second
+    mapping holds 7-8 digit numbers the tail rule refused (possible PMIDs)."""
     spans: Dict[int, List[Tuple[int, int, str]]] = {}
+    rejected: Dict[int, List[Tuple[int, int, str]]] = {}
 
     def put(line_no: int, m: "re.Match[str]", group: int = 1) -> int:
         spans.setdefault(line_no, []).append((m.start(group), m.end(group), m.group(group)))
@@ -421,8 +429,17 @@ def find_pmid_spans(lines: List[str]) -> Dict[int, List[Tuple[int, int, str]]]:
                         cur += 1
                         pos = put(cur + 1, wrap)
                         continue
+                    rej = PMID_REJECTED_WRAP_RE.match(lines[cur + 1])
+                    if rej:
+                        rejected.setdefault(cur + 2, []).append(
+                            (rej.start(1), rej.end(1), rej.group(1)))
+                else:
+                    rej = PMID_REJECTED_RE.match(lines[cur], pos)
+                    if rej:
+                        rejected.setdefault(cur + 1, []).append(
+                            (rej.start(1), rej.end(1), rej.group(1)))
                 break
-    return spans
+    return spans, rejected
 
 
 def apply_unverified_markers(line: str, line_idents: List[Identifier]) -> None:
@@ -460,7 +477,7 @@ def extract_identifiers(file_label: str, text: str) -> List[Identifier]:
     lines = masked.split("\n")
     identifiers: List[Identifier] = []
     idx = 0
-    pmid_spans = find_pmid_spans(lines)
+    pmid_spans, rejected_spans = find_pmid_spans(lines)
 
     for line_no, line in enumerate(lines, start=1):
         line_idents: List[Identifier] = []
@@ -491,6 +508,9 @@ def extract_identifiers(file_label: str, text: str) -> List[Identifier]:
         for start, end, pmid in sorted(pmid_spans.get(line_no, [])):
             add("pmid", pmid, f"PMID {pmid}", start, end)
 
+        for start, end, num in sorted(rejected_spans.get(line_no, [])):
+            add("possible_pmid", num, f"?{num}", start, end)
+
         for m in PMCID_RE.finditer(line):
             pmcid = m.group(0)
             add("pmcid", pmcid[3:], pmcid, m.start(), m.end())
@@ -507,7 +527,8 @@ def extract_identifiers(file_label: str, text: str) -> List[Identifier]:
             isbn = m.group(1)
             add("isbn", isbn, f"ISBN {isbn}", m.start(), m.end())
 
-        apply_unverified_markers(line, line_idents)
+        apply_unverified_markers(
+            line, [i for i in line_idents if i.id_type != "possible_pmid"])
         identifiers.extend(line_idents)
 
     return identifiers
@@ -919,6 +940,13 @@ def build_findings(
         if ident.id_type == "isbn":
             findings[ident.idx] = Finding(ident, "skip", "not checkable")
             continue
+        if ident.id_type == "possible_pmid":
+            findings[ident.idx] = Finding(
+                ident, "warn",
+                "possible PMID not checked: write it as its own 'PMID n'",
+                detail=f'L{ident.line}: "{ident.context}"',
+            )
+            continue
 
         result = results[cache_key(ident.id_type, ident.normalised)]
 
@@ -982,6 +1010,8 @@ def build_findings(
         finding = findings.get(ident.idx)
         if finding is None or finding.status not in ("ok", "MISMATCH", "warn"):
             continue
+        if ident.id_type == "possible_pmid":
+            continue
         result = results[cache_key(ident.id_type, ident.normalised)]
         if result.ok and result.retracted and RETRACTED_TAG not in line_text.get(ident.line, ""):
             if finding.status == "ok":
@@ -1007,7 +1037,7 @@ def resolve_all(
 ) -> Dict[str, ResolveResult]:
     targets: Dict[str, Tuple[str, str]] = {}
     for ident in identifiers:
-        if ident.id_type == "isbn":
+        if ident.id_type in ("isbn", "possible_pmid"):
             continue
         key = cache_key(ident.id_type, ident.normalised)
         targets.setdefault(key, (ident.id_type, ident.normalised))
