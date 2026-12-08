@@ -13,6 +13,7 @@ debugging easier.
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -70,7 +71,7 @@ DOB_DATE_RE = re.compile(
 DOB_KEYWORDS = ["born", "DOB", "geboren", "birth", "date of birth", "geboortedatum"]
 # The degree sign is the Belgian "born" notation ("° 1978"), so it counts as a
 # keyword, but not as a unit of temperature: "37 °C", "98.6°F".
-DOB_DEGREE_RE = re.compile(r"(?<!\d)°(?!\s*[CFcf])")
+DOB_DEGREE_RE = re.compile(r"(?<!\d)°(?!\s*[CFcf]\b)")
 DOB_WINDOW = 60
 
 # --- Clinical identifier keywords ---------------------------------------------
@@ -86,6 +87,9 @@ CLINICAL_KEYWORDS = [
 # not kept here. It lives in tools/.privacy-institutions: local, untracked, one
 # name per line, like tools/.privacy-names. Population-level phenotype
 # description is fine; a named treating institution is not.
+# LIMIT: CI does NOT run the institution check (nor the personal-name check),
+# because both list files are local and absent on the runner. They run only on
+# a machine that has the files.
 
 # --- Local filesystem paths that leak a username ------------------------------
 
@@ -149,16 +153,17 @@ def mask(match_text):
 
 def list_git_files(repo_root: Path, staged: bool):
     args = (
-        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"]
-        if staged else ["git", "ls-files"]
+        ["git", "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"]
+        if staged else ["git", "ls-files", "-z"]
     )
     try:
         out = subprocess.run(
-            args, cwd=repo_root, capture_output=True, text=True, check=True,
+            args, cwd=repo_root, capture_output=True, check=True,
         )
     except (OSError, subprocess.CalledProcessError):
         return None
-    files = [line.strip() for line in out.stdout.splitlines() if line.strip()]
+    # NUL-separated so git does not quote non-ASCII names.
+    files = [os.fsdecode(n) for n in out.stdout.split(b"\0") if n]
     return [repo_root / f for f in files]
 
 
@@ -174,12 +179,18 @@ def read_staged_blob(repo_root: Path, rel_path: str):
     return out.stdout
 
 
+# Local, untracked list files: never scan them (they are the private lists).
+LOCAL_LIST_FILES = {"tools/.privacy-names", "tools/.privacy-institutions"}
+
+
 def walk_files(repo_root: Path):
     files = []
     for p in repo_root.rglob("*"):
         if not p.is_file():
             continue
         if ".git" in p.relative_to(repo_root).parts:
+            continue
+        if p.relative_to(repo_root).as_posix() in LOCAL_LIST_FILES:
             continue
         files.append(p)
     return files
@@ -398,7 +409,14 @@ def main(argv=None):
             continue
         if use_blob:
             blob = read_staged_blob(repo_root, rel_path)
-            if blob is None or b"\x00" in blob[:8000]:
+            if blob is None:
+                print(
+                    f"ERROR: could not read the staged content of {rel_path}; "
+                    "nothing was checked.",
+                    file=sys.stderr,
+                )
+                return 2
+            if b"\x00" in blob[:8000]:
                 continue
             text = blob.decode("utf-8", errors="replace")
         else:

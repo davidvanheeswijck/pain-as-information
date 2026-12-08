@@ -7,6 +7,7 @@ never read. Secret-shaped test values are assembled at runtime so this file
 does not trip the linter itself.
 """
 
+import importlib.util
 import json
 import os
 import shutil
@@ -114,11 +115,62 @@ class StagedTests(LinterCase):
         self.assertIn("nothing was checked", r.stderr)
 
 
+def load_module():
+    spec = importlib.util.spec_from_file_location("lp", LINTER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class NonAsciiAndWalkTests(LinterCase):
+    def test_non_ascii_filename_scanned_staged_and_default(self):
+        self.write("caf\u00e9.md", "date of birth: 03." + "04.1980\n")
+        git(self.root, "add", "-A")
+        for args in (["--staged"], []):
+            r = self.run_linter(*args)
+            self.assertEqual(r.returncode, 1, args)
+            self.assertIn("date-of-birth", self.patterns(json.loads(r.stdout)), args)
+
+    def test_unreadable_staged_blob_exits_2(self):
+        self.write("a.md", "clean\n")
+        git(self.root, "add", "-A")
+        mod = load_module()
+        mod.read_staged_blob = lambda root, rel: None
+        old = os.getcwd()
+        os.chdir(self.root)
+        self.addCleanup(os.chdir, old)
+        import contextlib
+        import io
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = mod.main(["--staged"])
+        self.assertEqual(code, 2)
+        self.assertIn("could not read the staged content of", err.getvalue())
+
+    def test_walk_files_excludes_local_lists(self):
+        self.write("tools/.privacy-names", "x\n")
+        self.write("tools/.privacy-institutions", "x\n")
+        self.write("a.md", "x\n")
+        names = {p.name for p in load_module().walk_files(self.root)}
+        self.assertIn("a.md", names)
+        self.assertNotIn(".privacy-names", names)
+        self.assertNotIn(".privacy-institutions", names)
+
+
 class DetectorTests(LinterCase):
+    def test_degree_birth_notation_with_names_starting_c_or_f(self):
+        for name in ("Frank", "Charlotte"):
+            self.write("a.md", "\u00b0 " + name + " 12/03/" + "1978\n")
+            r, payload = self.lint()
+            self.assertIn("date-of-birth", self.patterns(payload), name)
+
+    def test_temperature_f_unflagged(self):
+        self.write("a.md", "On 2026-01-02 it was 98.6\u00b0F.\n")
+        r, payload = self.lint()
+        self.assertNotIn("date-of-birth", self.patterns(payload))
+
     def test_mask_reveals_one_char(self):
-        spec = __import__("importlib.util").util.spec_from_file_location("lp", LINTER)
-        mod = __import__("importlib.util").util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        mod = load_module()
         self.assertEqual(mod.mask("abcdefgh"), "a*******")
         self.assertEqual(mod.mask("abcd"), "****")
 
