@@ -123,6 +123,10 @@ To have it check for specific names, create `tools/.privacy-names`, one
 lowercase token per line. That file is gitignored by design, since a list of
 the names that must not appear is itself something you would not publish.
 
+The institution check works the same way: put hospital and insurer names, one
+per line (`#` comments allowed), in `tools/.privacy-institutions`. That file is
+also gitignored. Without it the institution check is skipped, with a notice.
+
 ## Dashboard
 
     tools/build-dashboard.py

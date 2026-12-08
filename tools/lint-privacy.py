@@ -59,7 +59,7 @@ KBO_RE = re.compile(r"\bBE ?0\d{9}\b")
 # --- Dates of birth -----------------------------------------------------------
 
 DOB_DATE_RE = re.compile(
-    r"\b\d{2}[/\-:]\d{2}[/\-:]\d{4}\b|\b\d{4}-\d{2}-\d{2}\b"
+    r"\b\d{2}[/\-:.]\d{2}[/\-:.]\d{4}\b|\b\d{4}-\d{2}-\d{2}\b"
 )
 # A bare year in parentheses, "(19.." or "(20..", was originally in this list to
 # catch "Name (1978)" birth-year notation. In a repository whose evidence base is
@@ -67,7 +67,10 @@ DOB_DATE_RE = re.compile(
 # detector that fires constantly is a detector everyone learns to ignore. The
 # explicit words below are the real signal; a date is only a date of birth if
 # something nearby says so.
-DOB_KEYWORDS = ["born", "DOB", "geboren", "birth", "date of birth", "geboortedatum", "°"]
+DOB_KEYWORDS = ["born", "DOB", "geboren", "birth", "date of birth", "geboortedatum"]
+# The degree sign is the Belgian "born" notation ("° 1978"), so it counts as a
+# keyword, but not as a unit of temperature: "37 °C", "98.6°F".
+DOB_DEGREE_RE = re.compile(r"(?<!\d)°(?!\s*[CFcf])")
 DOB_WINDOW = 60
 
 # --- Clinical identifier keywords ---------------------------------------------
@@ -79,24 +82,22 @@ CLINICAL_KEYWORDS = [
 ]
 
 # --- Hospital and insurer names -----------------------------------------------
-# Small, deliberately narrow list of institutions that would identify a
-# treating institution for an individual. Population-level phenotype
-# description is fine; a named treating institution is not. Extend with
-# care, not enthusiasm.
-
-INSTITUTION_NAMES = [
-    "jessa", "ziekenhuis oost-limburg", "ZOL", "virga jesse", "salvator",
-    "UZ Leuven", "AZ", "DKV", "De Voorzorg", "VDAB", "mutualiteit",
-]
+# The list of institutions that must not appear is itself identifying, so it is
+# not kept here. It lives in tools/.privacy-institutions: local, untracked, one
+# name per line, like tools/.privacy-names. Population-level phenotype
+# description is fine; a named treating institution is not.
 
 # --- Local filesystem paths that leak a username ------------------------------
 
-LEAKY_PATH_RE = re.compile(r"/Users/[a-z]+/|/home/[a-z]+/|C:\\Users\\")
+LEAKY_PATH_RE = re.compile(r"/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|C:\\Users\\")
 
 # --- Credentials ---------------------------------------------------------------
 
 CREDENTIAL_PATTERNS = [
     ("rqsty-key", re.compile(r"rqsty-[A-Za-z0-9]+")),
+    ("anthropic-key", re.compile(r"sk-ant-[A-Za-z0-9_\-]{16,}")),
+    ("openai-project-key", re.compile(r"sk-proj-[A-Za-z0-9_\-]{16,}")),
+    ("google-api-key", re.compile(r"AIza[0-9A-Za-z_\-]{30,}")),
     ("openai-key", re.compile(r"sk-[A-Za-z0-9]{16,}")),
     ("github-token", re.compile(r"gh[pous]_[A-Za-z0-9]{20,}")),
     ("aws-key", re.compile(r"AKIA[0-9A-Z]{16}")),
@@ -137,17 +138,20 @@ def read_text(path: Path):
 
 
 def mask(match_text):
-    """Redact a matched string for display: first 2 and last 2 chars kept,
-    middle replaced with '*'. See module docstring for why this exists —
+    """Redact a matched string for display: at most the first character is
+    kept, the rest replaced with '*'. See module docstring for why this exists —
     do not change this to print the raw match."""
     n = len(match_text)
     if n <= 4:
         return "*" * n
-    return match_text[:2] + ("*" * (n - 4)) + match_text[-2:]
+    return match_text[:1] + ("*" * (n - 1))
 
 
 def list_git_files(repo_root: Path, staged: bool):
-    args = ["git", "diff", "--cached", "--name-only"] if staged else ["git", "ls-files"]
+    args = (
+        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"]
+        if staged else ["git", "ls-files"]
+    )
     try:
         out = subprocess.run(
             args, cwd=repo_root, capture_output=True, text=True, check=True,
@@ -156,6 +160,18 @@ def list_git_files(repo_root: Path, staged: bool):
         return None
     files = [line.strip() for line in out.stdout.splitlines() if line.strip()]
     return [repo_root / f for f in files]
+
+
+def read_staged_blob(repo_root: Path, rel_path: str):
+    """The staged content of a file (the index), not the working tree."""
+    try:
+        out = subprocess.run(
+            ["git", "show", ":" + rel_path], cwd=repo_root,
+            capture_output=True, check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return out.stdout
 
 
 def walk_files(repo_root: Path):
@@ -201,6 +217,21 @@ def load_names(repo_root: Path):
     return names
 
 
+def load_institutions(repo_root: Path):
+    """tools/.privacy-institutions: one name per line, # comments. Local and
+    untracked, so the public repository never carries the list itself."""
+    path = repo_root / "tools" / ".privacy-institutions"
+    if not path.exists():
+        return None
+    names = []
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        names.append(line)
+    return names
+
+
 class Finding:
     def __init__(self, path, line, pattern_name, matched_text, message, severity):
         self.path = path
@@ -215,7 +246,7 @@ def line_number(text, index):
     return text.count("\n", 0, index) + 1
 
 
-def scan_file(path: Path, rel_path: str, text: str, names, findings: list):
+def scan_file(path: Path, rel_path: str, text: str, names, institutions, findings: list):
     # Belgian national register number
     for m in NRN_RE.finditer(text):
         digits = re.sub(r"\D", "", m.group(0))
@@ -242,7 +273,8 @@ def scan_file(path: Path, rel_path: str, text: str, names, findings: list):
         window_end = min(len(text), m.end() + DOB_WINDOW)
         window = text[window_start:window_end]
         window_lower = window.lower()
-        if any(kw.lower() in window_lower for kw in DOB_KEYWORDS):
+        if (any(kw.lower() in window_lower for kw in DOB_KEYWORDS)
+                or DOB_DEGREE_RE.search(window)):
             findings.append(Finding(
                 rel_path, line_number(text, m.start()), "date-of-birth",
                 m.group(0),
@@ -263,7 +295,7 @@ def scan_file(path: Path, rel_path: str, text: str, names, findings: list):
 
     # Hospital and insurer names
     for lineno, line in enumerate(text.splitlines(), start=1):
-        for name in INSTITUTION_NAMES:
+        for name in institutions or []:
             if word_boundary_pattern(name).search(line):
                 findings.append(Finding(
                     rel_path, lineno, "institution-name",
@@ -330,7 +362,14 @@ def main(argv=None):
     if args.paths:
         files = [Path(p) for p in args.paths]
     elif args.staged:
-        files = list_git_files(repo_root, staged=True) or []
+        files = list_git_files(repo_root, staged=True)
+        if files is None:
+            print(
+                "ERROR: could not list staged files (is this a git repository, "
+                "and is git installed?); nothing was checked.",
+                file=sys.stderr,
+            )
+            return 2
     else:
         files = list_git_files(repo_root, staged=False)
         if files is None:
@@ -339,12 +378,15 @@ def main(argv=None):
     allowlist = load_allowlist(repo_root)
     names = load_names(repo_root)
     names_file_present = names is not None
+    institutions = load_institutions(repo_root)
+    institutions_file_present = institutions is not None
 
     all_findings = []
     suppressed_count = 0
 
+    use_blob = args.staged and not args.paths
     for f in files:
-        if not f.exists() or not f.is_file():
+        if not use_blob and (not f.exists() or not f.is_file()):
             continue
         if f.name in SKIP_NAMES:
             continue
@@ -354,11 +396,17 @@ def main(argv=None):
             rel_path = str(f)
         if ".git" in Path(rel_path).parts:
             continue
-        if is_binary(f):
-            continue
-        text = read_text(f)
-        if text is None:
-            continue
+        if use_blob:
+            blob = read_staged_blob(repo_root, rel_path)
+            if blob is None or b"\x00" in blob[:8000]:
+                continue
+            text = blob.decode("utf-8", errors="replace")
+        else:
+            if is_binary(f):
+                continue
+            text = read_text(f)
+            if text is None:
+                continue
 
         file_allow = allowlist.get(rel_path, set())
         if "*" in file_allow:
@@ -369,7 +417,7 @@ def main(argv=None):
             continue
 
         file_findings = []
-        scan_file(f, rel_path, text, names, file_findings)
+        scan_file(f, rel_path, text, names, institutions, file_findings)
 
         for finding in file_findings:
             if finding.pattern_name in file_allow:
@@ -396,6 +444,7 @@ def main(argv=None):
             "warning_count": len(warnings),
             "suppressed_count": suppressed_count,
             "names_file_checked": names_file_present,
+            "institutions_file_checked": institutions_file_present,
         }
         print(json.dumps(payload, indent=2))
     else:
@@ -410,6 +459,11 @@ def main(argv=None):
         if not names_file_present:
             print(
                 "NOTE: tools/.privacy-names not found; personal-name "
+                "detection did not run."
+            )
+        if not institutions_file_present:
+            print(
+                "NOTE: tools/.privacy-institutions not found; institution "
                 "detection did not run."
             )
 

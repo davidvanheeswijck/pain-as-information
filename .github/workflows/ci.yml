@@ -30,6 +30,9 @@ jobs:
       - name: privacy backstop
         run: tools/lint-privacy.py
 
+      - name: privacy linter tests
+        run: python3 -m unittest tools/test_lint_privacy.py
+
       - name: conjecture structure
         run: |
           shopt -s nullglob
