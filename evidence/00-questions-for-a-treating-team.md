@@ -7,8 +7,9 @@ Each question comes with what published studies show and do not show.
 surgery, including pain labelled CRPS, some of whom have a ganglion
 stimulator (a dorsal root ganglion stimulator) whose benefit has faded.
 
-**How to use it.** Pick the questions that fit you. Write them down or show
-this page to your team. The team knows your case; this page does not.
+**How to use it.** This page is a list of questions that can be brought to an
+appointment, written down or shown to the team. The team knows your case;
+this page does not.
 
 **It is not advice.** Nothing here is a diagnosis, a recommendation or a
 protocol, and it does not replace the treating team
@@ -370,8 +371,8 @@ PMID 37727682, PMID 34398496.
 
 **What the published record shows.** Two alternatives are named: CT with a
 myelogram, and removing the device. One consensus document, writing about
-the work-up before implantation, says that if MRI is contra-indicated, CT
-"with the consideration of a myelogram" should be done. One centre using a
+the work-up before implantation, names CT "with the consideration of a
+myelogram" as the option when MRI is contra-indicated. One centre using a
 dorsal column stimulator (a different device) names "explantation or
 computed tomography myelography" as the two alternatives it wanted to avoid.
 In one cohort, one of eight removals of a ganglion stimulator was "because
@@ -412,8 +413,8 @@ and 51 three months after ganglion stimulation was started (group means).
 For touch-evoked pain the passages read give no paired figure; the change is
 shown in a figure that was not read.
 
-**What it does not show.** Twelve people, unblinded, three months, in a
-trial funded by the manufacturer. Nothing was found on which of the two
+**What it does not show.** Twelve people, unblinded, three months, in an
+investigator-initiated trial funded by a grant from the manufacturer. Nothing was found on which of the two
 returns first when benefit fades. The matched trial in Q8 measured one
 overall pain score.
 
@@ -448,10 +449,10 @@ E-11 rows C1 and C3, both `number from abstract only`. PMID 8032867.
 
 ---
 
-## After the appointment
+## At the appointment
 
-Bring the questions that fit you. Your team knows your case. If an answer is
-unclear, ask them to explain it.
+These are questions for the treating team, who know the case. A team can
+explain any answer that is unclear.
 
 ## Limits of this page
 
