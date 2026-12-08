@@ -561,8 +561,7 @@ Results are not yet posted.
 
 ### 8a. The re-workup for long-duration post-surgical foot CRPS with a failing DRG stimulator
 
-**Note, 2026-12-08.** The headings below are written as imperatives. They are a list of questions a person could put to a treating team, drawn from the literature cited; they are not instructions and not medical advice (ETHICS.md, section 3). A rewrite in question form is planned.
-
+**Note, 2026-12-08.** The headings below are written as imperatives. They are a list of questions a person could put to a treating team, drawn from the literature cited; they are not instructions and not medical advice (ETHICS.md, section 3).
 1. **Re-adjudicate the diagnosis formally**, by the Raasveld and Eberlin method (confirmed, inconclusive, or non-CRPS), and classify under the Valencia scheme rather than forcing a binary. At more than ten years the correct label is very often **"CRPS with remission of some features"**. Record which criteria are met *today*.
 2. **Hunt the focal nerve generator. This is the highest-yield step and the one most often skipped.** Prior probability: 33% of type-I-labelled patients have an identifiable inciting nerve injury, and a quarter are not CRPS on blinded re-review.
    - **3T MR neurography** of the tibial nerve and its plantar branches, plus sural, saphenous and peroneal. Chhabra et al. (PMID 21701028) found **re-entrapment in 9 of 10 re-operated tarsal tunnels, overall accuracy 86%**, though only 67% for neuroma detection.

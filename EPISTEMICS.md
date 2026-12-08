@@ -37,8 +37,8 @@ Diversity here is a correctness requirement, not a hedge.
 ## 3. Citations are resolved, not trusted
 
 `tools/verify-citations.py` extracts every DOI, PMID, PMCID, arXiv identifier
-and NCT number from a document and resolves each against Crossref, DataCite, PubMed,
-arXiv or ClinicalTrials.gov. Unresolvable identifiers fail CI.
+and NCT number from a document and resolves each against Crossref, DataCite,
+PubMed, arXiv or ClinicalTrials.gov. Unresolvable identifiers fail CI.
 
 Why. Fabricated references are the signature defect of language models used for
 science, and they are worse than useless because they are *checkable* and

@@ -144,7 +144,8 @@ remain contested after two decades. There is, further, essentially no published
 work connecting quantum effects specifically to nociception. Anything entering
 this repository through that door has to pass a quantitative decoherence gate
 before anyone spends another sentence on it. (Historical: this describes the
-rule while conjectures were being filed; no new conjectures are filed under D-004.)
+rule while conjectures were being filed; conjectures are paused under D-004,
+drafted and pending the owner's confirmation.)
 
 There is a third reading of "quantum" that is neither of these: **quantum
 technology applied to neuroscience** rather than quantum effects inside
@@ -245,7 +246,7 @@ briefs honest.
     cp .env.example .env && $EDITOR .env      # REQUESTY_API_KEY; .env is gitignored
     tools/lint-conjecture.py conjectures/C-001-*.md
     tools/verify-citations.py evidence/*.md
-    tools/panel.sh conjectures/C-001-*.md     # historical: paused under D-004, shown for the record
+    tools/panel.sh conjectures/C-001-*.md     # historical: paused under D-004 (drafted, pending the owner's confirmation), shown for the record
 
 Review runs are routed through an EU-hosted, zero-retention endpoint by
 default, and the runner reads the router's own model metadata and refuses to

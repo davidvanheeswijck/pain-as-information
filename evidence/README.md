@@ -57,8 +57,9 @@ change, and git history holds the diff.
 ## Maintenance
 
 From 2026-11-21 the briefs are maintained and updated when relevant papers appear
-(D-004, `../ledger/DECISIONS.md`). A new brief is added only when the programme
-owner asks for one, as E-12 was (`../intent/evidence/2026-11-23-lumbar-root-compression-brief.md`).
+(D-004, `../ledger/DECISIONS.md`). E-12 was added on 2026-11-23 at the
+programme owner's request
+(`../intent/evidence/2026-11-23-lumbar-root-compression-brief.md`).
 
 **Updating a brief.** When a relevant paper appears, add it under the rules
 above: the identifier resolves, the queries are logged, the full text is read
