@@ -1,5 +1,7 @@
 # The pipeline
 
+> **Historical record.** No new simulations are run under D-004 (2026-11-21), and running the panel is paused under D-004 (drafted, pending the owner's confirmation); this folder is kept as the record of what was done. See [`ledger/DECISIONS.md`](../ledger/DECISIONS.md).
+
 Eight gates, then a five-laboratory vote, then a tally. About thirteen model
 calls per conjecture.
 

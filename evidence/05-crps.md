@@ -291,6 +291,7 @@ Five explanations, in descending order of evidential support.
 ## 6. The 2024-2026 frontier: thin, with three real items
 
 - **Anti-CGRP: one trial, and it is real.** Thiyagarajah, Terkelsen, Birklein, Finnerup, Gylfadottir, *Brain Sci* 2025;15:468 (PMID 40426639): **protocol only**, n=60, fremanezumab against placebo, 8 weeks, CRPS duration 3 to 36 months, Aarhus and Mainz. **Registry ID `[UNVERIFIED]`. Do not cite a number for it.** `erenumab AND CRPS` returns **zero** PubMed records and zero registered trials.
+  **Correction, 2026-12-08:** the registry ID is no longer unverified. §6b ("The fremanezumab trial is ongoing, not unpublished") records CTIS 2022-503167-15-00, and §6c reports the CTIS sweep. The statement above is left as written.
 - **IL-6 blockade: the premise appears to be mistaken.** Checked five ways: **there is no tocilizumab CRPS trial.** The likely source of the memory is **IL-1**: ISRCTN12908996 ("INCA"), anakinra in refractory CRPS, University of Liverpool, 26 enrolled, completed December 2024, **basic results posted to ISRCTN June 2025 and never published**. That is the single most under-reported item in this field.
 - **JAK inhibitors: nothing clinical.** No CRPS trial, no case series. Rodent work only.
 - **Low-dose naltrexone.** CRPS itself has 2 case reports (PMID 23546884). The analogue evidence has turned decisively negative: FINAL (PMID 38258677) and INNOVA (PMID 42385209) both null, with INNOVA's response tracking **belief about allocation**.
@@ -298,6 +299,7 @@ Five explanations, in descending order of evidential support.
 - **Vagus nerve stimulation.** The entire CRPS evidence base is one 20-patient study that is **not yet recruiting**.
 - **Focused ultrasound.** Real momentum in chronic pain, **zero CRPS studies**. Anyone marketing it for CRPS in 2026 is extrapolating from healthy-volunteer work.
 - **Closed-loop.** NCT06421350 (closed-loop SCS for CRPS, Scripps, recruiting); NCT04909138 (intermittent DRG stimulation, Rush); **NCT07170722, a sham-controlled sub-threshold DRG trial at Umeå, is COMPLETED and unpublished** and worth chasing.
+  **Correction, 2026-12-08:** superseded. §6b ("The important one: the sham-controlled DRG trial is published, and it is positive") records the paper (PMID 42128597); see also §4, "Correction, 2026-09-01: sham-controlled DRG evidence does exist". The statement above is left as written.
 - **Neridronate is the biggest industry story and the biggest evidence problem:** NCT07210515 "CRPS-RISE", phase 3, n=270, recruiting since April 2026, 24 US sites, launched into the teeth of the 2026 *Annals* meta-analysis showing about 10 points short-term and increased harms.
 - **Reviews to anchor on:** Goebel A, "Complex Regional Pain Syndrome", *NEJM* 2025;393:2338-48 (PMID 41370799); Ferraro et al., *Lancet Neurol* 2024;23:522-33 (PMID 38631768). **There is no Nature Reviews Disease Primers CRPS entry and no discrete "2025 international CRPS guideline"** `[UNVERIFIED, likely does not exist]`. Both national guidelines are expired: AWMF 030-116 lapsed 7 January 2023; the RCP 2nd edition (2018) passed its 2023 review date unrevised.
 
@@ -559,6 +561,8 @@ Results are not yet posted.
 
 ### 8a. The re-workup for long-duration post-surgical foot CRPS with a failing DRG stimulator
 
+**Note, 2026-12-08.** The headings below are written as imperatives. They are a list of questions a person could put to a treating team, drawn from the literature cited; they are not instructions and not medical advice (ETHICS.md, section 3).
+
 1. **Re-adjudicate the diagnosis formally**, by the Raasveld and Eberlin method (confirmed, inconclusive, or non-CRPS), and classify under the Valencia scheme rather than forcing a binary. At long duration the correct label is very often **"CRPS with remission of some features"**. Record which criteria are met *today*.
 2. **Hunt the focal nerve generator. This is the highest-yield step and the one most often skipped.** Prior probability: 33% of type-I-labelled patients have an identifiable inciting nerve injury, and a quarter are not CRPS on blinded re-review.
    - **3T MR neurography** of the tibial nerve and its plantar branches, plus sural, saphenous and peroneal. Chhabra et al. (PMID 21701028) found **re-entrapment in 9 of 10 re-operated tarsal tunnels, overall accuracy 86%**, though only 67% for neuroma detection.
@@ -590,3 +594,5 @@ Results are not yet posted.
 ---
 
 *Principal residual gaps: the CTIS sweep for post-2023 EU trials including the fremanezumab registration; the unpublished INCA anakinra results; the completed but unpublished Umeå sham-controlled DRG trial (NCT07170722); the full text of the IASP SIG 2026 type-I/type-II paper; and direct confirmation of the ICD-11 code against icd.who.int.*
+
+**Correction, 2026-12-08.** Two of the five gaps above were closed by sections of this brief and are no longer open: the CTIS sweep (§6c, "CTIS holds exactly four CRPS trials", and §6b on the fremanezumab registration) and the Umeå sham-controlled DRG trial (NCT07170722; published, §6b). The INCA anakinra gap is narrowed, not closed: §6b ("The anakinra trial: results exist, and the framing was overstated") records that safety results are posted to the registry and that the registered primary outcome has not been reported. The IASP SIG full text and the ICD-11 confirmation remain open.

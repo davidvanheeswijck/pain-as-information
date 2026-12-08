@@ -30,5 +30,6 @@ keywords:
   - research programme
   - adversarial evaluation
   - reproducibility
-license: MIT
-license-url: "https://github.com/davidvanheeswijck/pain-as-information/blob/main/LICENSE"
+license:
+  - MIT
+  - CC-BY-4.0
