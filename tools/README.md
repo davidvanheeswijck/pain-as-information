@@ -118,19 +118,26 @@ query string, so the tool redacts `api_key=` (and the key's own value) from
 everything it prints.
 
 **Lists.** `PMIDs 1, 2, 3`, `PMIDs 1 and 2`, `PMIDs 1, 2 and 3`, `PMID 1, 2` and
-`PMID 1; PMID 2` each yield one identifier per number. A list stops at the first
-token that is not a 5-8 digit number separated by `, `, ` and ` or `, and `, so a
-year, page range or `n=` after it is not read as a PMID. PMCIDs are matched one
-by one and need no list handling.
+`PMID 1; PMID 2` each yield one identifier per number, and a list that ends a
+line on a comma or "and" continues on the next line (each ID is reported at its
+own line). A number after the first is a list member only if it has 5-8 digits
+and what follows it ends or continues the list: end of line, one of `, ; . ) ] |`,
+" and " plus another number, or a verb such as "are"/"include"/"against". "PMID
+1234567, 20000 patients", "..., 12345-12350" and "..., 2345678 mice" capture only
+the first. A 9-digit number after "PMID" is no longer extracted at all (it is not
+a PMID). PMCIDs are matched one by one and need no list handling.
 
 **`[UNVERIFIED]`.** The marker covers the one identifier nearest to it on the
 same line (a tie goes to the identifier before it, and anything more than 80
-characters away is not covered). It no longer hides a broken neighbour.
+characters away is not covered). It no longer hides a broken neighbour, so each
+identifier of an unverified paper or list needs its own marker.
 
 **Retraction warning.** If PubMed lists the record as a "Retracted Publication",
 or Crossref's `updated-by` / `relation` names a retraction, the tool prints a
 WARN `RETRACTED`. It never fails the build. A line that carries the literal tag
-`[RETRACTED]` has acknowledged it and is not warned. The flag is read from fresh
+`[RETRACTED]` has acknowledged it and is not warned. Unlike `[UNVERIFIED]`,
+this tag is not scoped: it silences every identifier on its line. A retraction
+is also appended to an existing warning (for example an `[UNVERIFIED]` one). The flag is read from fresh
 responses: an entry cached before this existed has no retraction field, so run
 once with `--no-cache` to refresh them.
 
@@ -141,6 +148,14 @@ and become failures under `--strict-network`. A `Retry-After` sleep is capped at
 warns on stderr and carries on.
 
 Offline tests: `python3 -m unittest tools/test_verify_citations.py`.
+
+## Verdict helper
+
+`simulations/verdict.py` raises `ValueError` on non-finite input and on a `ci`
+other than 0.95 with df < 30. Its zero-variance guard
+(`reject_zero_variance=True`) is **off by default**. That is a known limitation,
+kept so that S-003's recorded result (P1, 1.0 in every seed, SUPPORTED) stays
+reproducible; the simulations are closed (D-004).
 
 ## Evidence lint
 

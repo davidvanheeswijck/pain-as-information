@@ -69,17 +69,22 @@ RATE_LIMITS: Dict[str, float] = {
 }
 
 DOI_RE = re.compile(r"10\.\d{4,9}/[-._;()/:A-Za-z0-9]+")
-# A PMID, optionally followed by a list of further PMIDs: "PMIDs 1, 2, 3",
-# "PMIDs 1 and 2", "PMIDs 1, 2 and 3", "PMID 1, 2". The list stops at the first
-# token that is not a 5-8 digit number (a year, page range or n= is shorter or
-# not separated by ", " / " and " / ", and "). "PMID 1; PMID 2" needs no list
-# handling: each is its own match.
-PMID_RE = re.compile(
-    r"PMIDs?[:\s]+(\d{1,8})(?!\d)"
-    r"(?:(?:,\s*and\s+|,\s+|\s+and\s+)(?:PMIDs?[:\s]+)?\d{5,8}(?!\d))*",
-    re.IGNORECASE,
-)
-_DIGITS_RE = re.compile(r"\d+")
+# A PMID, then optionally a list of further PMIDs: "PMIDs 1, 2, 3", "PMIDs 1
+# and 2", "PMIDs 1, 2 and 3", "PMID 1, 2"; a list may wrap onto the next line
+# after a comma or "and". "PMID 1; PMID 2" needs no list handling: each is its
+# own match. A tail number is only a list member if it is a 5-8 digit number
+# whose right-hand side ends or continues the list (end of line, or one of
+# , ; . ) ] |, or " and " + another such number); "20000 patients",
+# "12345-12350" and "2345678 mice" are not.
+PMID_HEAD_RE = re.compile(r"PMIDs?[:\s]+(\d{1,8})(?!\d)", re.IGNORECASE)
+# A list may be followed by a verb or connective ("PMIDs 1 and 2 include",
+# "PMIDs 1, 2 against 3"); a noun ("patients", "steps", "mice") means the
+# number was a count, not a PMID.
+_VERBS = "are|is|were|was|include|includes|included|against|versus|vs"
+_LIST_END = rf"(?=\s*(?:$|[,;)\]|]|\.(?!\d))|\s+and\s+\d{{5,8}}(?!\d)|\s+and\s*$|\s+(?:{_VERBS})\b)"
+PMID_TAIL_RE = re.compile(r"(?:,\s*and\s+|,\s+|\s+and\s+)(\d{5,8})(?!\d)" + _LIST_END)
+PMID_WRAP_RE = re.compile(r"\s*(?:>\s*)*(?:and\s+)?(\d{5,8})(?!\d)" + _LIST_END)
+PMID_OPEN_END_RE = re.compile(r"(?:,|\s+and|,\s*and)\s*$")
 # Any key the tool could have put in a URL must never reach the output.
 _API_KEY_PARAM_RE = re.compile(r"(api_key=)[^&\s\"'<>)]*", re.IGNORECASE)
 PMCID_RE = re.compile(r"PMC\d{6,9}")
@@ -391,6 +396,35 @@ def clean_doi(raw: str) -> str:
     return doi
 
 
+def find_pmid_spans(lines: List[str]) -> Dict[int, List[Tuple[int, int, str]]]:
+    """All PMIDs per line number: each head, its list tail, and any wrapped
+    continuation lines (reported at their own line numbers)."""
+    spans: Dict[int, List[Tuple[int, int, str]]] = {}
+
+    def put(line_no: int, m: "re.Match[str]", group: int = 1) -> int:
+        spans.setdefault(line_no, []).append((m.start(group), m.end(group), m.group(group)))
+        return m.end(group)
+
+    for i, line in enumerate(lines):
+        for head in PMID_HEAD_RE.finditer(line):
+            pos = put(i + 1, head)
+            cur = i
+            while True:
+                tail = PMID_TAIL_RE.match(lines[cur], pos)
+                if tail:
+                    pos = put(cur + 1, tail)
+                    continue
+                # A list that ends its line on a comma or "and" wraps.
+                if cur + 1 < len(lines) and PMID_OPEN_END_RE.fullmatch(lines[cur], pos):
+                    wrap = PMID_WRAP_RE.match(lines[cur + 1])
+                    if wrap:
+                        cur += 1
+                        pos = put(cur + 1, wrap)
+                        continue
+                break
+    return spans
+
+
 def apply_unverified_markers(line: str, line_idents: List[Identifier]) -> None:
     """Mark the identifier nearest to each [UNVERIFIED] marker on this line.
 
@@ -426,6 +460,7 @@ def extract_identifiers(file_label: str, text: str) -> List[Identifier]:
     lines = masked.split("\n")
     identifiers: List[Identifier] = []
     idx = 0
+    pmid_spans = find_pmid_spans(lines)
 
     for line_no, line in enumerate(lines, start=1):
         line_idents: List[Identifier] = []
@@ -453,13 +488,8 @@ def extract_identifiers(file_label: str, text: str) -> List[Identifier]:
             if doi:
                 add("doi", doi, f"doi:{doi}", m.start(), m.start() + len(doi))
 
-        for m in PMID_RE.finditer(line):
-            # One match covers the keyword and any list that follows it; each
-            # number in it is its own identifier. The keyword's own digits are
-            # the first run after "PMID(s)".
-            for d in _DIGITS_RE.finditer(m.group(0)):
-                pmid = d.group(0)
-                add("pmid", pmid, f"PMID {pmid}", m.start() + d.start(), m.start() + d.end())
+        for start, end, pmid in sorted(pmid_spans.get(line_no, [])):
+            add("pmid", pmid, f"PMID {pmid}", start, end)
 
         for m in PMCID_RE.finditer(line):
             pmcid = m.group(0)
@@ -591,7 +621,7 @@ def resolve_doi_datacite(
     try:
         status, body = http_get(url, headers, limiters["api.datacite.org"], timeout)
     except NetworkError as exc:
-        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE after 3 attempts ({exc})")
+        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE ({exc})")
     if status == 404:
         return ResolveResult(ok=False, message="not found in Crossref or DataCite")
     if status != 200:
@@ -644,7 +674,7 @@ def resolve_doi(
     try:
         status, body = http_get(url, headers, limiters["api.crossref.org"], timeout)
     except NetworkError as exc:
-        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE after 3 attempts ({exc})")
+        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE ({exc})")
     if status == 404:
         return resolve_doi_datacite(doi, limiters, headers, timeout)
     if status != 200:
@@ -696,7 +726,7 @@ def resolve_esummary(
     try:
         status, body = http_get(url, headers, limiters["eutils.ncbi.nlm.nih.gov"], timeout)
     except NetworkError as exc:
-        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE after 3 attempts ({exc})")
+        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE ({exc})")
     if status != 200:
         return ResolveResult(ok=False, message=f"NCBI ESummary returned HTTP {status}")
     try:
@@ -753,7 +783,7 @@ def resolve_arxiv(
     try:
         status, body = http_get(url, headers, limiters["export.arxiv.org"], timeout)
     except NetworkError as exc:
-        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE after 3 attempts ({exc})")
+        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE ({exc})")
     if status != 200:
         return ResolveResult(ok=False, message=f"arXiv API returned HTTP {status}")
     try:
@@ -783,7 +813,7 @@ def resolve_nct(
     try:
         status, body = http_get(url, headers, limiters["clinicaltrials.gov"], timeout)
     except NetworkError as exc:
-        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE after 3 attempts ({exc})")
+        return ResolveResult(ok=False, unreachable=True, message=f"UNREACHABLE ({exc})")
     if status == 404:
         return ResolveResult(ok=False, message="not found in ClinicalTrials.gov")
     if status != 200:
@@ -950,13 +980,16 @@ def build_findings(
     # literal [RETRACTED] tag has acknowledged it.
     for ident in identifiers:
         finding = findings.get(ident.idx)
-        if finding is None or finding.status not in ("ok", "MISMATCH"):
+        if finding is None or finding.status not in ("ok", "MISMATCH", "warn"):
             continue
         result = results[cache_key(ident.id_type, ident.normalised)]
-        if result.retracted and RETRACTED_TAG not in line_text.get(ident.line, ""):
+        if result.ok and result.retracted and RETRACTED_TAG not in line_text.get(ident.line, ""):
             if finding.status == "ok":
                 finding.status = "warn"
-            finding.info = f"RETRACTED per {result.registry}: {finding.info}"
+                finding.info = f"RETRACTED per {result.registry}: {finding.info}"
+            else:
+                # Already a warning or a mismatch: keep it, add the retraction.
+                finding.info = f"{finding.info}; also RETRACTED per {result.registry}"
             if not finding.detail:
                 finding.detail = f'L{ident.line}: "{ident.context}"'
 

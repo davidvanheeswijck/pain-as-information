@@ -84,6 +84,44 @@ class PmidLists(unittest.TestCase):
         self.assertEqual(ids_of("PMID 11111, 1234 patients"), ["11111"])
         self.assertEqual(ids_of("PMID 11111 and 123456789012"), ["11111"])
 
+    def test_unrelated_numbers_after_a_pmid_are_not_list_members(self):
+        for line in ("PMID 1234567, 20000 patients",
+                     "PMID 1234567 and 10000 steps",
+                     "PMIDs 1234567, 12345 participants",
+                     "PMID 1234567, 12345-12350",
+                     "PMID 1234567, 2345678 mice",
+                     "PMID 1234567, 12345\u201312350",
+                     "PMID 1234567, 12.5, 23456.7"):
+            self.assertEqual(ids_of(line), ["1234567"], line)
+
+    def test_list_end_punctuation_is_accepted(self):
+        for tail in (")", "]", ";", ".", "|", ""):
+            self.assertEqual(ids_of(f"PMID 1234567, 22222{tail}"), ["1234567", "22222"], tail)
+
+    def test_nine_digit_pmid_is_not_extracted(self):
+        self.assertEqual(ids_of("PMID 123456789"), [])
+
+    def test_wrapped_list_from_e10(self):
+        text = ("programme, and on placebo as much as on the active drug (PMIDs 27412526,\n"
+                "34895019, 37994185). **Reading:** the second pattern\n")
+        got = [(i.line, i.normalised) for i in vc.extract_identifiers("t.md", text)
+               if i.id_type == "pmid"]
+        self.assertEqual(got, [(1, "27412526"), (2, "34895019"), (2, "37994185")])
+
+    def test_wrapped_list_from_e08(self):
+        text = ("Against these sit small positive trials (PMIDs 32269109, 25572279, 35893347,\n"
+                "39308135). **None of the positive sham trials reports a between-group effect\n")
+        got = [(i.line, i.normalised) for i in vc.extract_identifiers("t.md", text)
+               if i.id_type == "pmid"]
+        self.assertEqual(got, [(1, "32269109"), (1, "25572279"), (1, "35893347"),
+                               (2, "39308135")])
+
+    def test_wrap_after_and_and_no_wrap_without_a_trailing_comma(self):
+        self.assertEqual(ids_of("PMIDs 11111, 22222 and\n33333)."), ["11111", "22222", "33333"])
+        self.assertEqual(ids_of("PMID 11111\n22222 patients"), ["11111"])
+        self.assertEqual(ids_of("PMID 11111,\n2019 was the year"), ["11111"])
+        self.assertEqual(ids_of("PMID 11111,\n22222 patients"), ["11111"])
+
     def test_column_and_context_point_at_each_id(self):
         line = "x (PMIDs 11111, 22222)"
         got = vc.extract_identifiers("t.md", line)
@@ -160,6 +198,13 @@ class Retraction(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("RETRACTED", out)
         self.assertIn("warn", out)
+
+    def test_retraction_is_added_to_an_existing_warning(self):
+        md = "Cited (PMID 12345678) [UNVERIFIED], see note.\n"
+        code, out, _ = run_main(md, self.pubmed(["Retracted Publication"]))
+        self.assertEqual(code, 0)
+        self.assertIn("resolves despite [UNVERIFIED]", out)
+        self.assertIn("also RETRACTED", out)
 
     def test_tag_on_the_line_acknowledges_it(self):
         code, out, _ = run_main("Cited (PMID 12345678) [RETRACTED], see note.\n",
@@ -291,6 +336,7 @@ class KeyRedaction(unittest.TestCase):
                     code_json = vc.main([str(md), "--no-cache", "--json"])
         self.assertEqual(code, 1)
         self.assertIn("UNREACHABLE", out.getvalue())
+        self.assertNotIn("after 3 attempts (HTTP 403", out.getvalue())
         self.assertNotIn(self.KEY, out.getvalue())
         self.assertNotIn(self.KEY, err.getvalue())
         self.assertEqual(code_json, 0)
