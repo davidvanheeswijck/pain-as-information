@@ -11,6 +11,7 @@ import importlib.util
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -20,6 +21,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location("verify_citations", HERE / "verify-citations.py")
 vc = importlib.util.module_from_spec(_spec)
+sys.modules["verify_citations"] = vc
 _spec.loader.exec_module(vc)
 
 

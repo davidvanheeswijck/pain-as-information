@@ -6,6 +6,7 @@ Run from the repo root:  python3 -m unittest tools/test_lint_evidence.py
 import contextlib
 import importlib.util
 import io
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location("lint_evidence", HERE / "lint-evidence.py")
 le = importlib.util.module_from_spec(_spec)
+sys.modules["lint_evidence"] = le
 _spec.loader.exec_module(le)
 
 README_OK = """# Evidence
