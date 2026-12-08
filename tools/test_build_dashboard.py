@@ -123,11 +123,14 @@ class Order(unittest.TestCase):
         page = build(BRIEFS)
         self.assertIn('id="evidence-h"', page)
         head = page[: page.index('id="evidence-h"')]
-        self.assertIn("no further predictions are registered", head)
-        self.assertIn("no further simulations are run", head)
+        # the D-004 wording lives in the Decisions note, not the intro
+        self.assertNotIn("no further predictions", head)
+        dec = page[page.index('id="decisions-h"'): page.index('<section id="archive"')]
+        self.assertIn("no further predictions are registered", dec)
+        self.assertIn("no further simulations are run", dec)
         self.assertNotIn("D-003", head)
         self.assertNotIn("D-004", head)
-        self.assertIn("briefs are updated when relevant papers appear", head)
+        self.assertIn("briefs are updated when relevant papers appear", dec)
         self.assertNotIn("paused", head)
         self.assertNotIn("suspended", head)
 
@@ -175,7 +178,18 @@ class FirstScreen(unittest.TestCase):
         head = page[: page.index('id="evidence-h"')]
         self.assertIn("This is not medical advice", head)
         self.assertIn("treating team", head)
-        self.assertIn("original research programme ended on 19 November 2026", head)
+        self.assertIn(
+            "The original hard core of the research programme was closed on "
+            "19 November 2026; its record is kept further down, under the archive heading.",
+            head,
+        )
+        self.assertNotIn("programme ended", head)
+        self.assertIn("Citation identifiers (DOI, PMID, arXiv, trial numbers) are checked "
+                      "by a script against public registries on every change; identifiers "
+                      "a brief could not confirm are marked unverified.", head)
+        self.assertNotIn("every citation checked", head)
+        self.assertEqual(len(re.findall(r"[^.]+\.", re.search(
+            r'class="thesis">(.*?)</p>', head, re.S).group(1))), 2)
         # the notice sits directly under the title
         self.assertLess(head.index("<h1>"), head.index("not-medical-advice"))
         self.assertLess(head.index("not-medical-advice"), head.index('class="thesis"'))
@@ -225,8 +239,10 @@ class EvidenceRows(unittest.TestCase):
 
     def test_retraction_note_is_explained_and_dated(self):
         row = evidence_row(build(BRIEFS), "04")
-        self.assertIn("contains a retraction note about one of its own passages", row)
-        self.assertIn("Retraction and re-verification, 1 September 2026", row)
+        self.assertIn(
+            "one passage of this brief was withdrawn and re-verified (1 September 2026).", row
+        )
+        self.assertIn("Retraction note:", row)
         self.assertNotIn("RETRACTION</span>", row)
         self.assertNotIn("ev-retract", evidence_row(build(BRIEFS), "01"))
 
@@ -238,6 +254,25 @@ class EvidenceRows(unittest.TestCase):
             self.assertIn(text, page)
         self.assertNotIn("<th>Identifiers</th>", page)
         self.assertIn("<details", page)
+
+    def test_tagged_brief_list_in_legend_is_derived(self):
+        self.assertIn("Brief E-02 tag each row", build(BRIEFS))
+        plain = {k: v for k, v in BRIEFS.items() if k != "02-tagged.md"}
+        self.assertNotIn("tag each row", build(plain))
+
+    def test_escaped_pipe_in_index_subject_is_unescaped(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = make_tree(Path(d), BRIEFS)
+            (root / "evidence" / "README.md").write_text(
+                "| Brief | Subject |\n|---|---|\n| [E-01](01-marked.md) | A \\| B |\n",
+                encoding="utf-8")
+            self.assertEqual(bd.parse_evidence_index(root)["01-marked.md"], "A | B")
+
+    def test_top_strip_has_no_identifier_figure(self):
+        page = build(BRIEFS)
+        strip = page[page.index('aria-label="Evidence resource'): page.index('id="evidence"')]
+        self.assertNotIn("citation identifiers found", strip)
+        self.assertIn("Citations found", page)
 
     def test_links_point_at_github_not_relative_paths(self):
         page = build(BRIEFS)
@@ -252,8 +287,10 @@ class DecisionsAndArchive(unittest.TestCase):
         self.assertNotRegex(dec, r"\d{4}-\d{2}-\d{2}")
         self.assertIn("1 September 2026", dec)
         d1 = dec[dec.index("D-001."): dec.index("D-003.")]
-        self.assertIn("historical", d1)
-        self.assertEqual(dec.count("historical: dated before D-003"), 1)
+        self.assertIn("dated before D-003", d1)
+        self.assertNotIn("historical", dec)
+        self.assertEqual(dec.count("dated before D-003"), 1)
+        self.assertIn("still stand", dec)
 
     def test_decisions_note_separates_the_decided_part(self):
         page = build(BRIEFS)

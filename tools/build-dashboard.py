@@ -473,7 +473,7 @@ def parse_evidence_index(root: Path) -> dict[str, str]:
             continue
         m = re.search(r"\]\(([^)\s]+\.md)\)", cells[0])
         if m:
-            out[m.group(1)] = " ".join(strip_md(cells[1]).split())
+            out[m.group(1)] = " ".join(strip_md(cells[1].replace("\\|", "|")).split())
     return out
 
 
@@ -603,9 +603,12 @@ def parse_evidence(root: Path) -> list[dict]:
             "corrections": 0 if companion else count_corrections(lines),
             "identifiers": len(IDENTIFIER_RE.findall(text)),
             "unverified": len(re.findall(r"\[UNVERIFIED\]", text)),
+            "retraction_date": (
+                fmt_dates_in(m.group(0)) if (m := ISO_DATE_RE.search(retr.group(1))) else ""
+            ) if (retr := RETRACTION_HEADING_RE.search(text)) else "",
             "retraction_note": (
                 fmt_dates_in(" ".join(strip_md(retr.group(1)).split()))
-                if (retr := RETRACTION_HEADING_RE.search(text)) else ""
+                if retr else ""
             ),
             "description": index.get(path.name, ""),
             "relpath": f"{BLOB}evidence/{path.name}",
@@ -1006,7 +1009,6 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
     # evidence/00-*.md is a companion page, not a brief: listed, not counted.
     briefs = [e for e in evidence if not e["companion"]]
     companions = [e for e in evidence if e["companion"]]
-    total_identifiers = sum(e["identifiers"] for e in briefs)
 
     # ---- A. header --------------------------------------------------
     ts_str = generated_at.strftime("%Y-%m-%d %H:%M UTC")
@@ -1016,8 +1018,8 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
     header = f"""
 <header class="page-header">
   <h1>Pain as Information: evidence summaries on chronic nerve pain</h1>
-  <p class="notice" id="not-medical-advice">Evidence summaries on chronic neuropathic pain, with every citation checked by a script against public registries (Crossref, DataCite, PubMed, arXiv, ClinicalTrials.gov). This is not medical advice and contains no patient data. Questions about treatment belong with your own treating team. Nobody should change a drug, a device or a therapy on the basis of anything here.</p>
-  <p class="thesis">A public evidence base on chronic neuropathic pain as a signalling problem: {len(briefs)} briefs that separate what is established from what is contested and what is speculative, including the studies that failed. It is kept open as an evidence resource only: no further predictions are registered and no further simulations are run, and the briefs are updated when relevant papers appear. The original research programme ended on {esc(fmt_date("2026-11-19"))}; its record is kept further down, under the archive heading.</p>
+  <p class="notice" id="not-medical-advice">Evidence summaries on chronic neuropathic pain. Citation identifiers (DOI, PMID, arXiv, trial numbers) are checked by a script against public registries on every change; identifiers a brief could not confirm are marked unverified. This is not medical advice and contains no patient data. Questions about treatment belong with your own treating team. Nobody should change a drug, a device or a therapy on the basis of anything here.</p>
+  <p class="thesis">A public evidence base on chronic neuropathic pain: {len(briefs)} briefs that separate what is established from what is contested and what is speculative. The original hard core of the research programme was closed on {esc(fmt_date("2026-11-19"))}; its record is kept further down, under the archive heading.</p>
   <p class="meta">
     <a href="#evidence">Evidence base</a> · <a href="#decisions">Decisions</a> ·
     <a href="#archive">Archive: the original programme</a>
@@ -1035,7 +1037,6 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
     strip = f"""
 <section class="status-strip" aria-label="Evidence resource at a glance">
   <div class="stat"><span class="stat-n">{len(briefs)}</span><span class="stat-label">evidence briefs</span></div>
-  <div class="stat"><span class="stat-n">{total_identifiers}</span><span class="stat-label">citation identifiers found</span></div>
   <div class="stat"><span class="stat-n">{sum(e["corrections"] for e in briefs)}</span><span class="stat-label">dated correction notes</span></div>
   <div class="stat"><span class="stat-n">{len(decisions)}</span><span class="stat-label">decisions recorded</span></div>
 </section>
@@ -1139,7 +1140,7 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
     if panel_rows:
         rows_html = "\n".join(
             f'    <tr>'
-            f'<td>{esc(r["date"])}</td>'
+            f'<td>{esc(fmt_date(r["date"]))}</td>'
             f'<td><a href="{esc(r["link"])}">{esc(r["conjecture"])}</a></td>'
             f'<td>{esc(r["label"])}</td>'
             f'<td>{esc(r["model"])}</td>'
@@ -1195,14 +1196,22 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
             )
         return '<span class="ev-counts">no labels in this brief</span>'
 
+    def retraction_text(e: dict) -> str:
+        # "Retraction and re-verification" in the heading is what supports
+        # saying a passage was withdrawn and re-verified; otherwise show the
+        # heading as written.
+        if "re-verification" in e["retraction_note"].lower():
+            when = f' ({e["retraction_date"]})' if e["retraction_date"] else ""
+            return f"one passage of this brief was withdrawn and re-verified{when}."
+        return e["retraction_note"]
+
     def ev_title_cell(e: dict) -> str:
         name = re.sub(r"^E-\d+\.\s*", "", e["title"])
         meta = f'E-{esc(e["id"])}' + (f' · {esc(e["date"])}' if e["date"] else "")
         desc = f'<span class="ev-desc">{esc(e["description"])}</span>' if e["description"] else ""
         retract = (
-            '<span class="ev-retract"><span class="badge badge-retract">Retraction note</span> '
-            f'This brief contains a retraction note about one of its own passages: '
-            f'{esc(e["retraction_note"])}</span>'
+            '<span class="ev-retract"><span class="badge badge-retract">Retraction note:</span> '
+            f'{esc(retraction_text(e))}</span>'
             if e["retraction_note"] else ""
         )
         return (
@@ -1242,6 +1251,12 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
   </div>"""
     else:
         ev_table = '<p class="empty-state">No evidence briefs found under <code>evidence/</code>.</p>'
+    tagged = [f'E-{e["id"]}' for e in briefs if e["tags"] is not None]
+    tagged_note = (
+        ("Brief " if len(tagged) == 1 else "Briefs ")
+        + " and ".join(tagged) + " tag each row of their tables instead. "
+        if tagged else ""
+    )
     evidence_section = f"""
 <section id="evidence" aria-labelledby="evidence-h">
   <h2 id="evidence-h">Evidence base</h2>
@@ -1256,8 +1271,7 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
     <span class="sw sw-speculative"></span>speculative (S). The E, C and S
     numbers count how often each of those words appears in the brief; they
     are a word count, not a count of claims.</p>
-    <p><strong>Source status.</strong> Briefs E-11 and E-12 tag each row of
-    their tables instead. <em>number read in full text</em>: the number was
+    <p><strong>Source status.</strong> {tagged_note}<em>number read in full text</em>: the number was
     read in the open full text. <em>number from abstract only</em>: read in
     an abstract and no further. <em>direction only</em>: the source gives a
     direction and no usable number. <em>no data found</em>: the logged
@@ -1285,7 +1299,7 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
 
     def decision_item(d: dict) -> str:
         historical = (
-            ' <span class="badge badge-hist">historical: dated before D-003</span>'
+            ' <span class="badge badge-hist">dated before D-003</span>'
             if d["date"] and closed_on and d["date"] < closed_on else ""
         )
         date = f'<span class="ev-id">{esc(fmt_date(d["date"]))}</span>' if d["date"] else ""
@@ -1308,7 +1322,10 @@ def build_html(root: Path, generated_at: datetime.datetime) -> str:
             f'({esc(fmt_date(dec_dates["D-004"]))}, the programme owner\'s decision) '
             "keeps the repository open as an evidence resource only: no further "
             "predictions are registered, no further simulations are run, and the "
-            "briefs are updated when relevant papers appear.</p>"
+            "briefs are updated when relevant papers appear. D-003 overrides "
+            "D-001 and D-002 only in part: D-001's rule not to buy quantum "
+            "computing capacity, and the sensor facts in both, still stand, and "
+            "each carries a dated status line.</p>"
         )
     decisions_section = f"""
 <section id="decisions" aria-labelledby="decisions-h">
