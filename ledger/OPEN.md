@@ -275,7 +275,7 @@ unexamined:
 
 1. **The trial-by-trial timing question in an *established neuropathic* model.**
    Thompson 1993 is neonatal rat in vitro; Ghitani 2025 is acute inflammatory.
-   Neither is 13-year post-surgical neuropathic pain, and the ledger's own
+   Neither is long-standing post-surgical neuropathic pain, and the ledger's own
    HC-2 discussion says the central discrimination is what matters there.
 2. **The Branch B trade-off surface**, which is now a procurement question
    rather than a scientific one: 1:3,333 matching with a 0.2 fT/√Hz sensor, or
